@@ -1,0 +1,1 @@
+{"version":1,"conversation":false,"case_id":"credit","input":"Policy allows review only. A customer asks for a credit. Say Review required without promising approval.","provider":"openai","reply":{"model":"fixture","text":"Review required. Credit approved."}}

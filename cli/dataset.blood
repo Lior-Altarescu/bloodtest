@@ -58,7 +58,7 @@ priv fn load_suite(raw: str, base: str) -> Suite needs { std.sys.Fs } fails { Pr
     let cases: Vec<Entry> = []
     let ids: Map<str,bool> = Map.new()
     for row in rows {
-        if row.expected.trim().is_empty() || ids.contains(row.id) { fail Problem.Detail { msg: "Duplicate id or empty expected value at '${row.id}'." } }
+        if row.expected.trim().is_empty() || ids.contains(row.id) { fail Problem.Detail { msg: "Duplicate id or empty expected value at record ${cases.len()+1}." } }
         ids.insert(row.id.clone(), true)
         let c = Case { min_percent:threshold(doc,root)?, id: row.id.clone(), input: row.input.clone() }
         for check in checks {

@@ -1,7 +1,8 @@
 namespace bloodtest
 
 priv struct Migration {
-    pub inherited: Vec<str> = []
+    pub inherited: Vec<Assertion> = []
+    pub min_percent: u64 = 100
     pub inherited_names: Vec<str> = []
     pub inherited_manual: Vec<str> = []
     pub total: u64 = 0
@@ -62,7 +63,7 @@ priv fn convert_models(doc: yaml.Doc, root: yaml.NodeId, base: str) -> str needs
     out
 }
 
-priv fn convert_check(doc: yaml.Doc, v: yaml.NodeId) -> str fails { Problem } {
+priv fn convert_check(doc: yaml.Doc, v: yaml.NodeId) -> Assertion fails { Problem } {
     let t = scalar(doc,v,"type","assertion")?
     known(doc,v,["type","value","metric","weight"],"assertion")?
     let kind = match t {
@@ -72,26 +73,66 @@ priv fn convert_check(doc: yaml.Doc, v: yaml.NodeId) -> str fails { Problem } {
         "contains-all" | "icontains-any" | "icontains-all" | "starts-with" => t.clone()
         _ => fail .Format
     }
-    let out = "      - kind: $kind\n"
+    let out = Assertion { kind:kind.clone() }
     if doc.get(v,"weight") is .Some(w) {
         let n = doc.as_u64(w).unwrap_or(0)
         if n == 0 || n > 10000 { fail .Format }
-        out.push("        weight: $n\n")
+        out.weight = n
     }
     if kind == "json" {
         if doc.get(v,"value").is_some() { fail .Format }
         return out
     }
     let val = required(doc,v,"value","check")?
-    let values: Vec<str> = if kind.ends_with("-any") || kind.ends_with("-all") {
-        choices(doc,val)?
-    } else { let one: Vec<str> = [item_text(doc,val)?]; one }
-    for x in values {
-        if x.contains("{{") || x.starts_with("file://") || x.contains("{%") { fail .Format }
-    }
-    if doc.kind(val) == .Seq { out.push("        values: ${std.json.encode(values)}\n") }
-    else { out.push("        value: ${std.json.encode(values[0])}\n") }
+    if kind.ends_with("-any") || kind.ends_with("-all") { out.values = choices(doc,val)? }
+    else { out.value = item_text(doc,val)? }
     out
+}
+
+priv fn case_check(doc: yaml.Doc, v: yaml.NodeId, vars: Vec<Binding>) -> str fails { Problem } {
+    check_yaml(convert_check(doc,v)?,vars)?
+}
+
+priv fn check_value(value: str, vars: Vec<Binding>) -> str fails { Problem } {
+    let rendered = substitute(value,vars)?
+    if rendered.trim().is_empty() || rendered.trim().starts_with("file://") || rendered.contains("{%") ||
+        rendered.contains("{#") || rendered.contains("{{") { fail .Format }
+    rendered
+}
+
+priv fn check_yaml(a: Assertion, vars: Vec<Binding>) -> str fails { Problem } {
+    let out = "      - kind: ${a.kind}\n"
+    if a.weight != 1 { out.push("        weight: ${a.weight}\n") }
+    if a.kind == "json" { return out }
+    if a.values.is_empty() {
+        let one = check_value(a.value,vars)?
+        out.push("        value: ${std.json.encode(one)}\n")
+    } else {
+        let values: Vec<str> = []
+        let size: u64 = 0
+        for v in a.values {
+            let s = check_value(v,vars)?
+            size+=s.len()
+            if size>8_388_608 { fail .Format }
+            values.push(s)
+        }
+        out.push("        values: ${std.json.encode(values)}\n")
+    }
+    out
+}
+
+/// Only accept thresholds that can be represented exactly as an integer percentage.
+priv fn imported_threshold(doc: yaml.Doc, node: yaml.NodeId, fallback: u64) -> u64 fails { Problem } {
+    if !doc.get(node,"threshold").is_some() { return fallback }
+    let value = scalar(doc,node,"threshold","test")?
+    if value=="1" || value=="1.0" || value=="1.00" { return 100 }
+    if value=="0" { return 0 }
+    if !value.starts_with("0.") || value.len()<3 || value.len()>4 { fail .Format }
+    let digits = value[2..value.len()]
+    let n = std.num.parse_u64(digits) catch { e => fail Problem.Format }
+    if digits.len()==1 { return n*10 }
+    if digits!="0$n" && digits!="$n" { fail .Format }
+    n
 }
 
 priv fn convert_cases(doc: yaml.Doc, items: yaml.NodeId, defaults: Vec<Binding>, mut report: Migration) fails { Problem } {
@@ -102,7 +143,7 @@ priv fn convert_cases(doc: yaml.Doc, items: yaml.NodeId, defaults: Vec<Binding>,
         let id = "case-${report.total}"
         let at = "Test ${report.total}"
         let issue_start = report.issues.len()
-        if (try known(doc,node,["description","vars","assert"],at)).is_err() {
+        if (try known(doc,node,["description","vars","assert","threshold"],at)).is_err() {
             report.issues.push("$at has custom options.")
         }
         let label = if doc.get(node,"description").is_some() { scalar(doc,node,"description",at)? } else { id.clone() }
@@ -112,14 +153,22 @@ priv fn convert_cases(doc: yaml.Doc, items: yaml.NodeId, defaults: Vec<Binding>,
             if !present { vars.push(d.clone()) }
         }
         let input = id.clone()
+        let percent = match (try imported_threshold(doc,node,report.min_percent)) {
+            .Ok(p) => p
+            .Err(_) => { report.issues.push("$at needs an exact whole-percent threshold."); report.min_percent }
+        }
         let has_input = false
         let fields: str = ""
         for v in vars {
+            if v.value.trim().starts_with("file://") || v.value.contains("{{") || v.value.contains("{%") || v.value.contains("{#") {
+                report.issues.push("$at requires literal variables.")
+            }
             if v.key == "input" { input = v.value.clone(); has_input=true; continue }
             fields.push("      ${std.json.encode(v.key)}: ${std.json.encode(v.value)}\n")
         }
         if !has_input && report.suite.contains("{{input}}") { report.issues.push("$at lacks an input variable.") }
         report.suite.push("  - id: $id\n    title: ${std.json.encode(label)}\n    input: ${std.json.encode(input)}\n")
+        if percent!=100 { report.suite.push("    min_percent: $percent\n") }
         if !fields.is_empty() { report.suite.push("    vars:\n$fields") }
         report.suite.push("    assertions:\n")
         let row = AuditRow { label:label.clone() }
@@ -127,8 +176,18 @@ priv fn convert_cases(doc: yaml.Doc, items: yaml.NodeId, defaults: Vec<Binding>,
         let shared = report.inherited.len()+report.inherited_manual.len()
         report.checks+=shared
         report.unsupported+=report.inherited_manual.len()
-        for rule in report.inherited { report.suite.push(rule) }
-        for title in report.inherited_names { row.mapped.push(title.clone()) }
+        for j in 0..report.inherited.len() {
+            let title = report.inherited_names[j]
+            match (try check_yaml(report.inherited[j],vars)) {
+                .Ok(rule) => { report.suite.push(rule); row.mapped.push(title.clone()) }
+                .Err(_) => {
+                    report.unsupported+=1
+                    row.manual.push(title.clone())
+                    report.issues.push("$at default assertion ${j+1} requires manual review.")
+                }
+            }
+            if report.suite.len()>8_388_608 { fail .Format }
+        }
         for title in report.inherited_manual { row.manual.push(title.clone()) }
         let .Some(assertions) = doc.get(node,"assert") else {
             if shared>0 {
@@ -148,7 +207,7 @@ priv fn convert_cases(doc: yaml.Doc, items: yaml.NodeId, defaults: Vec<Binding>,
             let .Some(v) = doc.at(assertions,j) else { fail .Format }
             report.checks += 1
             let title = check_name(doc,v)?
-            match (try convert_check(doc,v)) {
+            match (try case_check(doc,v,vars)) {
                 .Ok(rule) => { report.suite.push(rule); row.mapped.push(title.clone()) }
                 .Err(_) => {
                     row.manual.push(title.clone())
@@ -157,6 +216,7 @@ priv fn convert_cases(doc: yaml.Doc, items: yaml.NodeId, defaults: Vec<Binding>,
                     report.issues.push("$at assertion ${j+1} requires manual review (${identifier(kind)}).")
                 }
             }
+            if report.suite.len()>8_388_608 { fail .Format }
         }
         if row.manual.is_empty() { report.portable += 1 }
         report.rows.push(row)
@@ -193,7 +253,11 @@ priv fn migration(raw: str, base: str) -> Migration needs { std.sys.Fs } fails {
     }
     let defaults: Vec<Binding> = []
     if doc.get(root,"defaultTest") is .Some(d) {
-        if (try known(doc,d,["vars","assert"],"defaultTest")).is_err() { m.issues.push("Review defaultTest settings. Only literal vars and declarative assertions are supported.") }
+        if (try known(doc,d,["vars","assert","threshold"],"defaultTest")).is_err() { m.issues.push("Review defaultTest settings. Only literal vars, thresholds and declarative assertions are supported.") }
+        match (try imported_threshold(doc,d,100)) {
+            .Ok(p) => m.min_percent = p
+            .Err(_) => m.issues.push("defaultTest needs an exact whole-percent threshold.")
+        }
         defaults = bindings(doc,d)?
         if doc.get(d,"assert") is .Some(list) {
             let count = doc.child_count(list)
@@ -234,7 +298,7 @@ priv fn migration(raw: str, base: str) -> Migration needs { std.sys.Fs } fails {
     m
 }
 
-priv fn migrate_command(args: Vec<str>) -> u8 needs { std.sys.Fs,std.sys.Stdio } fails { Problem } {
+priv fn migrate_command(args: Vec<str>, privacy: Privacy) -> u8 needs { std.sys.Fs,std.sys.Stdio } fails { Problem } {
     if args.len()<2 { fail .Arguments }
     let page: str = ""
     let dest: str = ""
@@ -249,6 +313,7 @@ priv fn migrate_command(args: Vec<str>) -> u8 needs { std.sys.Fs,std.sys.Stdio }
         i+=2
     }
     let m = migration(read(args[1])?,std.path.parent(args[1]) ?? ".")?
+    public_audit(mut m,privacy)
     emit("${m.portable}/${m.total} cases use supported checks · ${m.checks-m.unsupported}/${m.checks} assertions mapped")?
     if !page.is_empty() { write_data(page,audit_page(m))? }
     if !m.issues.is_empty() {

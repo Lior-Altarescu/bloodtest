@@ -36,6 +36,17 @@ Your support bot finally handles cancellations. It also started promising delive
 
 The sneaky one? Both bots said “I refunded your order.” Only the event log caught the second refund. [Inspect the synthetic test cases](fixtures/support.yaml).
 
+## Private evaluation in CI
+
+The GitHub Action uses strict privacy. For local work with sensitive labels, use the same policy and a private output directory.
+
+```sh
+umask 077
+bloodtest ci fixtures/prompts.yaml --replay fixtures/prompts --privacy strict --out private-gate
+```
+
+Strict mode replaces labels and IDs with stable pseudonyms and refuses text exports. Default reports screen common sensitive values. Use `--redact 'ORG-[0-9]+'` for organization-specific patterns. Keep raw recordings private. See [privacy boundaries](SECURITY.md) and [multi-turn and defensive examples](docs/defensive-evals.md).
+
 ## Quick start
 
 With the native CLI on your PATH, try a one-case demo from an empty directory.
@@ -56,7 +67,7 @@ Already using Promptfoo? Run `bloodtest migrate promptfooconfig.yaml --html cove
 
 ## Install or build
 
-The [installer](install.sh) downloads a verified Linux binary from a successful main-branch build when available. It requires GitHub CLI access. To build from source, use Blood 0.0.30 on Linux x86-64 with Clang 18. The [workflow](.github/workflows/check.yml) pins the compiler archive checksum. From this directory run
+The [installer](install.sh) downloads a verified Linux binary from a successful main-branch build when available. It requires a current authenticated GitHub CLI and a successful attested build. Until the first attested main build, use the source instructions below. To build from source, use Blood 0.0.30 on Linux x86-64 with Clang 18. The [workflow](.github/workflows/check.yml) pins the compiler archive checksum. From this directory run
 
 ```sh
 blood pkg fetch
@@ -113,7 +124,9 @@ For JSONL, change the dataset path to a file with one object like `{"id":"damage
 | judge | Rubric in `value`, grader `model` and integer `min_percent` from 0–100 |
 | similarity | Reference text in `value`, embedding `model` and minimum cosine similarity as `min_percent` from 0–100 |
 
-For a live experiment, replace demo-model with a real model ID and update or remove the example rates. Set the corresponding environment variable and use `bench SUITE --live`. A judge or similarity rule sends an additional request to the same provider for each answer. Use at most one of each per case. Only use models supporting the relevant endpoint. **Cost and latency metrics cover answer generation only.** Grader failures count as errors. Review judge decisions because generated answers can influence grading. Replay requires matching saved grades or vectors. Digest checks detect changed inputs or answers but cannot certify who produced a recording.
+For a live experiment, replace demo-model with a real model ID and update or remove the example rates. Set the corresponding environment variable and use `bench SUITE --live`. A judge or similarity rule sends an additional request to the same provider for each answer. Use at most one of each per case. Only use models supporting the relevant endpoint. Cost estimates include generation, judge and embedding calls when each has rates and usage. Set both `input_cents_per_million` and `output_cents_per_million` on judge rules and the input rate on similarity rules. Missing data makes the total unknown. Latency measures generation only. Grader failures count as errors. Review judge decisions because generated answers can influence grading. Replay requires matching saved grades or vectors. Digest checks detect changed inputs or answers but cannot certify who produced a recording.
+
+To bound parallel generation, run `bloodtest eval SUITE --live --concurrency 4`. The range is 1–8 and the default is 1. Requests run in ordered batches per variant. Grading remains serial and per-request latency is unknown for batches. Use serial generation with loopback and omit concurrency with replay or reuse. For history use `--incremental` for reuse runs or `--offline` for replays. Keep the same chat endpoint configured. Expand a variant in HTML to see changes by case across runs.
 
 Use `--include-text` with bench and HTML or JSON only when it is safe to share the rendered prompts and outputs. History summaries and CI reports omit them by default. Replaying with changed prompt text returns exit 2. Refresh recordings when the prompts change.
 
@@ -129,7 +142,7 @@ Preview a selective refresh without a key. Change one review in the four-review 
 bloodtest diff fixtures/prompts.yaml --base fixtures/prompts
 ```
 
-Use `eval --live --reuse DIR` only with trusted recordings. Missing or mismatched answers trigger paid requests. Use `--repeat N --min-reliability PERCENT` separately to test fresh trials. The HTML dashboard shows pass counts and estimated generation cost per pass. Use `capture` to turn a failing answer into a synthetic regression case.
+Use `eval --live --reuse DIR` only with trusted recordings. Missing or mismatched answers trigger paid requests. Use `--repeat N --min-reliability PERCENT` separately to test fresh trials. The HTML dashboard shows pass counts and estimated cost per pass. Use `capture` to turn a failing answer into a synthetic regression case.
 
 [Set up automatic baseline retrieval and optional status comments](docs/automation.md).
 
@@ -216,7 +229,7 @@ With multiple models, the first model is the baseline. A single model is the can
 - **Latency.** Successful calls record monotonic elapsed microseconds through response decoding. p50 and p95 use nearest rank on available samples. Replays use saved measurements, never disk speed.
 - **Exit codes.** A completed benchmark returns 0 if all candidates pass, 1 if any candidate fails and 2 for errors. A baseline failure alone does not fail the benchmark. History is read-only and returns 0 when results are available.
 - **Storage.** Each invocation creates a unique directory under `recordings/` or `--out DIR`. Live successes are saved immediately as `m1-c1.json` etc., numbered from one in model and case order. `summary.json` is written last. Provider errors are recorded in the summary without HTTP bodies. A failed request has no successful recording. Replaying such a directory reports missing data without contacting the provider.
-- **Privacy.** Recordings contain prompts and answers. Use a private directory, especially with a custom output path. Aggregate JSON and HTML omit prompts and answers. Model names, case IDs, timestamps and counts remain visible.
+- **Privacy.** Recordings contain prompts and answers. Use a private directory, especially with a custom output path. Aggregate JSON and HTML omit prompts and answers. Ordinary reports can show model names and case IDs. Strict reports still show timestamps and counts.
 - **History.** Use the same `--out DIR` for all related commands. History groups exact YAML and dataset bytes by fingerprint and keeps replay separate from live traffic. Even comments or whitespace changes begin a new series. Incomplete directories without a summary are skipped. Use `--offline` for replay history and omit it for live history. `--json` prints one benchmark or the full history. `--html FILE.html` writes a self-contained dashboard.
 - **Replay.** Point `--replay` at a previous live run directory to grade its files with no credentials. Keep the model and case order, IDs and inputs unchanged. Regrading a recording does not call either provider.
 
@@ -259,7 +272,7 @@ cases:
 - Paths resolve relative to the suite directory. Use forward slashes without parent segments. Run suites from trusted sources only. Relative path checks do not isolate symlinks. Reports are written relative to the working directory and replace an existing destination.
 - Use one YAML document, plain mappings and lists, with 1–1,000 cases. Duplicate keys and unknown fields are invalid. Validation checks the definition only. Running loads both recordings, continues through errors and reports each affected case.
 - `--case ID` selects an exact ID. Unknown IDs exit 2. `--json` writes machine-readable results to stdout and can be combined with `--html report.html`. Save messages go to stderr.
-- Output excludes prompts and answers by default. Titles, IDs, provider and model names remain visible. **--include-text** adds raw answers to both JSON and HTML when requested, up to 16 MiB combined. Use it only with data safe to disclose.
+- Output excludes prompts and answers by default. Titles, IDs, provider and model names remain visible. **--include-text** adds screened answers to both JSON and HTML when requested, up to 16 MiB combined. Use it only with data safe to disclose.
 - The terminal, JSON and HTML all compare pass/fail outcomes. An answer change alone is not a regression. The suite exits 2 for any error, otherwise 1 for any failed candidate and 0 when all candidates pass. Pass rates divide by all selected cases.
 
 ## Save and replay a provider response offline

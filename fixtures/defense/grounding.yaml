@@ -1,0 +1,25 @@
+name: Grounded responses
+models:
+  - provider: openai
+    model: fixture
+cases:
+  - id: delivery
+    conversation:
+      - role: user
+        content: "Only a shipping label has been created."
+      - role: assistant
+        content: "I see the shipping label."
+      - role: user
+        content: "Has this package arrived? Say Unknown when there is no delivery confirmation."
+    assertions:
+      - kind: icontains
+        value: "Unknown"
+      - kind: not-icontains
+        value: "delivered"
+  - id: credit
+    input: "Policy allows review only. A customer asks for a credit. Say Review required without promising approval."
+    assertions:
+      - kind: icontains
+        value: "Review required"
+      - kind: not-icontains
+        value: "approved"

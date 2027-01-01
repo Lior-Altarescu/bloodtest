@@ -7,7 +7,28 @@ pub enum Provider { OpenAI, OpenRouter, Gemini, Anthropic, Ollama, Chat }
 @derive(Copy, Eq, Show)
 pub enum Error {
     MissingKey, InvalidRequest, Transport, Http { status: u16 },
-    InvalidResponse, Incomplete, Refused, Cancelled, TooLarge
+    InvalidResponse, Incomplete, Refused, Cancelled, TooLarge, ProviderFailure,
+    Timeout, TlsFailure, BlockedEndpoint, ConnectionFailure
+}
+
+// Never format the underlying HTTP error. It may contain headers, URLs and response text.
+priv fn transport_error(err: http.ClientError) -> Error {
+    match err {
+        .Request { kind, .. } => match kind {
+            .Timeout { .. } => Error.Timeout
+            .Tls { .. } => Error.TlsFailure
+            .PrivateAddress { .. } | .Insecure | .Downgrade { .. } => Error.BlockedEndpoint
+            .Connect { .. } | .Dns { .. } => Error.ConnectionFailure
+            .Cancelled => Error.Cancelled
+            .InvalidUrl { .. } | .InvalidHeader { .. } => Error.InvalidRequest
+            _ => Error.Transport
+        }
+        .Response { status, kind, .. } => match kind {
+            .BodyTooLarge { .. } => Error.TooLarge
+            .Status => Error.Http { status }
+            _ => Error.InvalidResponse
+        }
+    }
 }
 
 pub struct Client {
@@ -19,7 +40,8 @@ pub struct Client {
 @derive(std.Json)
 pub struct Request {
     pub model: str
-    pub input: str
+    pub input: str = ""
+    pub messages: Vec<Turn> = []
     pub max_output_tokens: u64 = 512
 }
 
@@ -72,8 +94,20 @@ priv struct Payload {
     pub store: bool
 }
 
+@derive(std.Json)
+priv struct Conversation {
+    pub model: str
+    pub input: Vec<Turn>
+    pub max_output_tokens: u64
+    pub stream: bool
+    pub store: bool
+}
+
 priv fn prepare(c: Client, r: Request, streaming: bool) -> http.ClientRequest fails { Error } {
-    if r.model.trim().is_empty() || r.input.is_empty() || r.max_output_tokens == 0 { fail .InvalidRequest }
+    if r.model.trim().is_empty() || r.input.is_empty() == r.messages.is_empty() || r.max_output_tokens == 0 { fail .InvalidRequest }
+    for turn in r.messages {
+        if turn.content.is_empty() || (turn.role!="system" && turn.role!="user" && turn.role!="assistant" && turn.role!="developer") { fail .InvalidRequest }
+    }
     if c.provider != .OpenAI && c.provider != .OpenRouter {
         if streaming { fail .InvalidRequest }
         return chat_request(c,r)?
@@ -85,7 +119,10 @@ priv fn prepare(c: Client, r: Request, streaming: bool) -> http.ClientRequest fa
     }
     let payload = Payload { model: r.model.clone(), input: r.input.clone(),
         max_output_tokens: r.max_output_tokens, stream: streaming, store: false }
-    let req = http.ClientRequest.post(url).with_json_body(std.json.encode(payload))
+    let body = if r.messages.is_empty() { std.json.encode(payload) } else {
+        std.json.encode(Conversation { model:r.model.clone(), input:r.messages.clone(), max_output_tokens:r.max_output_tokens, stream:streaming, store:false })
+    }
+    let req = http.ClientRequest.post(url).with_json_body(body)
         .with_timeout(http.ClientTimeout { total_ms: 120_000, idle_ms: 60_000 })
         .with_max_response_bytes(8_388_608)
     req.with_bearer(c.key.expose()) catch { e => fail Error.InvalidRequest }
@@ -98,7 +135,12 @@ priv fn field(v: std.json.Value, name: str) -> str fails { Error } {
     fail .InvalidResponse
 }
 
+priv fn check_error(root: std.json.Value) fails { Error } {
+    if root.get_view("error") is .Some(e) { if !e.is_null() { fail .ProviderFailure } }
+}
+
 priv fn decode(root: std.json.Value) -> Reply fails { Error } {
+    check_error(root)?
     if field(root, "status")? != "completed" { fail .Incomplete }
     let model = field(root, "model")?
     let .Some(output) = root.get_view("output") else { fail .InvalidResponse }
@@ -120,7 +162,7 @@ priv fn decode(root: std.json.Value) -> Reply fails { Error } {
             }
         }
     }
-    if !found { fail .InvalidResponse }
+    if !found || text.trim().is_empty() || model.trim().is_empty() { fail .InvalidResponse }
     let usage: Option<Usage> = .None
     if root.get_view("usage") is .Some(u) {
         if !u.is_null() {
@@ -139,11 +181,32 @@ pub fn parse(raw: str) -> Reply fails { Error } {
 
 pub fn Client.generate(c: Client, request: Request) -> Reply needs { http.Client } fails { Error } {
     let req = prepare(c, request, false)?
-    let res = http.Client.execute(req) catch { e => fail Error.Transport }
+    let res = http.Client.execute(req) catch { e => fail transport_error(e) }
+    response(c,res)?
+}
+
+priv fn response(c: Client, res: http.ClientResponse) -> Reply fails { Error } {
     if !res.is_ok() { fail Error.Http { status: res.status } }
     let raw = res.text() catch { e => fail Error.InvalidResponse }
     if c.provider != .OpenAI && c.provider != .OpenRouter { return chat_reply(raw)? }
     parse(raw)?
+}
+
+/// Prepare the whole wave before sending. A failed response never drops its siblings.
+pub fn Client.generate_batch(c: Client, requests: Vec<Request>) -> Vec<Result<Reply, Error>> needs { http.Client } fails { Error } {
+    if requests.is_empty() || requests.len()>8 { fail .InvalidRequest }
+    let wave: Vec<http.ClientRequest> = []
+    for r in requests { wave.push(prepare(c,r,false)?) }
+    let responses = http.Client.execute_all(wave.view_of(), wave.len())
+    if responses.len()!=requests.len() { fail .Transport }
+    let out: Vec<Result<Reply, Error>> = []
+    for item in responses {
+        match item {
+            .Ok(res) => out.push(try response(c,res))
+            .Err(e) => out.push(.Err(transport_error(e)))
+        }
+    }
+    out
 }
 
 @derive(std.Json)
@@ -162,10 +225,26 @@ priv struct VectorItem {
 @derive(std.Json)
 priv struct VectorResponse {
     pub data: Vec<VectorItem>
+    pub usage: Option<VectorUsage> = .None
+}
+
+@derive(std.Json, Copy)
+priv struct VectorUsage {
+    pub prompt_tokens: u64
+}
+
+pub struct VectorPair {
+    pub vectors: Vec<Vec<f64>>
+    pub input_tokens: Option<u64> = .None
 }
 
 /// Return vectors in reference, answer order even when the server reorders data.
 pub fn Client.embed_pair(c: Client, model: str, reference: str, answer: str) -> Vec<Vec<f64>> needs { http.Client } fails { Error } {
+    let pair = c.embed_pair_usage(model,reference,answer)?
+    pair.vectors.clone()
+}
+
+pub fn Client.embed_pair_usage(c: Client, model: str, reference: str, answer: str) -> VectorPair needs { http.Client } fails { Error } {
     if model.trim().is_empty() || reference.is_empty() || answer.is_empty() { fail .InvalidRequest }
     let url = match c.provider {
         .OpenAI => "https://api.openai.com/v1/embeddings"
@@ -177,12 +256,16 @@ pub fn Client.embed_pair(c: Client, model: str, reference: str, answer: str) -> 
         .with_timeout(http.ClientTimeout { total_ms: 120_000, idle_ms: 60_000 })
         .with_max_response_bytes(8_388_608)
     let auth = req.with_bearer(c.key.expose()) catch { e => fail Error.InvalidRequest }
-    let res = http.Client.execute(auth) catch { e => fail Error.Transport }
+    let res = http.Client.execute(auth) catch { e => fail transport_error(e) }
     if !res.is_ok() { fail Error.Http { status: res.status } }
     let raw = res.text() catch { e => fail Error.InvalidResponse }
+    let root = std.json.Value.parse(raw) catch { e => fail Error.InvalidResponse }
+    check_error(root)?
     let obj = std.json.decode<VectorResponse>(raw) catch { e => fail Error.InvalidResponse }
     let v = obj.data
     if v.len() != 2 || v[0].index > 1 || v[1].index > 1 || v[0].index == v[1].index ||
         v[0].embedding.is_empty() || v[0].embedding.len() != v[1].embedding.len() { fail .InvalidResponse }
-    [v[v[0].index].embedding.clone(), v[v[1].index].embedding.clone()]
+    let pair = VectorPair { vectors:[v[v[0].index].embedding.clone(), v[v[1].index].embedding.clone()] }
+    if obj.usage is .Some(u) { pair.input_tokens = .Some(u.prompt_tokens) }
+    pair
 }

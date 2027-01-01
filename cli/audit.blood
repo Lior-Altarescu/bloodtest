@@ -14,6 +14,16 @@ priv fn check_name(doc: yaml.Doc, node: yaml.NodeId) -> str fails { Problem } {
     kind
 }
 
+priv fn public_audit(mut m: Migration, privacy: Privacy) {
+    for i in 0..m.global_issues.len() { m.global_issues[i] = public_text(m.global_issues[i],privacy) }
+    for i in 0..m.issues.len() { m.issues[i] = public_text(m.issues[i],privacy) }
+    for i in 0..m.rows.len() {
+        m.rows[i].label = public_label(m.rows[i].label,privacy)
+        for j in 0..m.rows[i].mapped.len() { m.rows[i].mapped[j] = public_text(m.rows[i].mapped[j],privacy) }
+        for j in 0..m.rows[i].manual.len() { m.rows[i].manual[j] = public_text(m.rows[i].manual[j],privacy) }
+    }
+}
+
 priv fn audit_page(m: Migration) -> str {
     let count = m.checks - m.unsupported
     let blocked = m.total - m.portable

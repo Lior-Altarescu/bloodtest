@@ -1,5 +1,27 @@
 namespace ai
 
+test "provider errors preserve the failure category and drop identifying details" {
+    let timeout=http.ClientError.Request { method:.Post, url:"private", kind:.Timeout {phase:.Total} }
+    let dns=http.ClientError.Request { method:.Post, url:"private", kind:.Dns {host:"private",detail:"private"} }
+    let tls_failure=http.ClientError.Request { method:.Post, url:"private", kind:.Tls {kind:.Expired,detail:"private"} }
+    assert transport_error(timeout)==.Timeout
+    assert transport_error(dns)==.ConnectionFailure
+    assert transport_error(tls_failure)==.TlsFailure
+    assert !std.text.show(transport_error(dns)).contains("private")
+}
+
+test "success envelopes carrying provider errors never become valid answers" {
+    let raw = answer().replace("\"status\":\"completed\"","\"status\":\"completed\",\"error\":{\"message\":\"private\"}")
+    assert (try parse(raw))==.Err(Error.ProviderFailure)
+    assert (try chat_reply("{\"error\":{\"message\":\"private\"}}"))==.Err(Error.ProviderFailure)
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let c=Client.new(.OpenAI,"test")?
+        assert (try c.generate_batch([])).is_err()
+        assert (try c.generate_batch([prompt(),Request {model:"",input:"invalid"}])).is_err()
+        assert http.ClientStubCtrl.request_count()==0
+    }
+}
+
 priv fn prompt() -> Request { Request { model: "sample", input: "say \"שלום\"\n" } }
 
 priv fn answer() -> str {

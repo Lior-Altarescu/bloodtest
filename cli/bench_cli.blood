@@ -16,7 +16,7 @@ priv fn fingerprint(raw: str) -> str {
     key
 }
 
-priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fails { Problem } {
+priv fn benchmark(args: Vec<str>, privacy: Privacy) -> u8 needs { std.sys.Host, http.Client } fails { Problem } {
     if args.len() < 2 { fail .Arguments }
     let history = args[0] == "history"
     let online = false
@@ -26,6 +26,8 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
     let samples: Vec<Batch> = []
     let repeats: u64 = 0
     let offline = false
+    let incremental = false
+    let concurrency: u64 = 0
     let json = false
     let include_text = false
     let root: str = ""
@@ -49,6 +51,13 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
             i+=1
             continue
         }
+        if arg=="--concurrency" && !history && concurrency==0 {
+            if i>=args.len() { fail .Arguments }
+            concurrency=std.num.parse_u64(args[i]) catch { e => fail Problem.Arguments }
+            if concurrency==0 || concurrency>8 { fail Problem.Detail { msg:"Choose concurrency from 1 to 8." } }
+            i+=1
+            continue
+        }
         if arg == "--cached" && !history && !cached { cached = true; continue }
         if arg == "--repeat" && !history && repeats==0 {
             if i>=args.len() { fail .Arguments }
@@ -61,6 +70,7 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
         if arg == "--json" && !json { json = true; continue }
         if arg == "--live" && !history && !online { online = true; continue }
         if arg == "--offline" && history && !offline { offline = true; continue }
+        if arg == "--incremental" && history && !incremental { incremental = true; continue }
         if (arg == "--out" && root.is_empty()) || (arg == "--html" && output.is_empty()) ||
             (arg == "--replay" && !history && source.is_empty()) {
             if i >= args.len() || args[i].starts_with("--") || args[i].trim().is_empty() { fail .Arguments }
@@ -73,6 +83,12 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
     if include_text && output.is_empty() && !json { fail .Arguments }
     if root.is_empty() { root = "recordings" }
     if cached && (online || !source.is_empty() || repeats>0) { fail .Arguments }
+    if incremental && offline { fail .Arguments }
+    if concurrency>0 && (!online || !reuse.is_empty()) { fail .Arguments }
+    if concurrency>1 && (std.sys.Env.var_non_empty("BLOODTEST_LOOPBACK_ONLY") ?? "")=="1" {
+        fail Problem.Detail { msg:"The loopback-only transport is serial." }
+    }
+    if concurrency==0 { concurrency=1 }
     if minimum.is_some() && repeats<2 { fail Problem.Detail { msg:"Reliability requires at least two trials." } }
     if !reuse.is_empty() && (!online || repeats>0) { fail Problem.Detail { msg:"Use --reuse only with a single --live run." } }
     if repeats==0 { repeats=1 }
@@ -85,17 +101,15 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
     let raw = read(args[1])?
     let s = load_suite(raw, std.path.parent(args[1]) ?? ".")?
     if s.models.is_empty() { fail Problem.Detail { msg: "bench requires a models list in the suite." } }
-    let hash = revision(raw, s)
-    if (online || cached) && (std.sys.Env.var_non_empty("BLOODTEST_LOOPBACK_ONLY") ?? "")=="1" {
-        let url=std.sys.Env.var_non_empty("BLOODTEST_CHAT_URL") ?? ""
-        bind_local(mut s,url)?
-        hash=fingerprint("${hash}${fingerprint(url)}")
-    }
+    let hash = endpoint_revision(raw, mut s)?
     if cached {
+        for t in s.models {
+            if t.provider==.Chat && t.endpoint_id.is_empty() { fail Problem.Detail { msg:"Set BLOODTEST_CHAT_URL to select cached chat runs." } }
+        }
         let previous = read_history(root,hash,"live",s)?
         source = std.path.join(root,previous[previous.len()-1].run_id)
     }
-    let mode = if !reuse.is_empty() { "incremental" } else if offline || !source.is_empty() { "replay" } else { "live" }
+    let mode = if incremental || !reuse.is_empty() { "incremental" } else if offline || !source.is_empty() { "replay" } else { "live" }
     let selected: str = ""
     let code: u8 = 0
     let last_source = source.clone()
@@ -108,7 +122,7 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
         }
         for trial in 0..repeats {
             if !online && repeats>1 { last_source = std.path.join(source,"trial-${trial+1}") }
-            let batch = run_incremental(s, hash, root, last_source, clients,reuse)?
+            let batch = run_controlled(s, hash, root, last_source, clients,reuse,concurrency,true)?
             if repeats>1 {
                 if !samples.is_empty() {
                     let prior=samples[samples.len()-1]
@@ -124,7 +138,7 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
             selected = batch.run_id.clone()
             let result = bench_exit(batch)
             if result>code { code=result }
-            std.sys.Stdio.eprintln("Saved $root/${batch.run_id}/summary.json")
+            std.sys.Stdio.eprintln("Saved private run summary.")
         }
     }
     let runs = if repeats>1 { samples } else { read_history(root, hash, mode, s)? }
@@ -144,11 +158,12 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
         let index = runs.len()-1
         show_answers(mut runs[index], dir, s)?
     }
+    for i in 0..runs.len() { public_batch(mut runs[i],privacy,include_text && i==runs.len()-1) }
     let latest = runs[runs.len()-1]
     if !output.is_empty() {
         let page = dashboard(runs)
         std.sys.Fs.write_atomic(output, page) catch { e => fail Problem.Detail { msg: "Cannot write $output." } }
-        std.sys.Stdio.eprintln("Report saved to $output")
+        std.sys.Stdio.eprintln("Report saved.")
     }
     if json {
         if history || repeats>1 { emit(std.json.encode(runs))? } else { emit(std.json.encode(latest))? }
@@ -182,7 +197,7 @@ priv fn live_clients(s: Suite) -> Vec<ai.Client> needs { std.sys.Env, std.sys.St
         }
         clients.push(client)
     }
-    std.sys.Stdio.eprintln("Sending up to ${calls * s.models.len()} requests. Metrics exclude grading calls. Saving private inputs and answers.")
+    std.sys.Stdio.eprintln("Sending up to ${calls * s.models.len()} requests including grading. Saving private inputs and answers.")
     clients
 }
 
@@ -198,12 +213,6 @@ priv fn show_answers(mut batch: Batch, dir: str, suite: Suite) needs { std.sys.F
             let c = suite.cases[i].spec.clone()
             c.input = render_input(target, suite.cases[i])?
             if measure(target,c,r).status != batch.models[m].trials[i].status { fail .Mismatch }
-            for j in 0..c.assertions.len() {
-                let rule = c.assertions[j]
-                if !rule.value.is_empty() && rule.value.len() <= 100 && rule.kind != "schema" {
-                    batch.models[m].trials[i].findings[j].detail.push(" · ${rule.value}")
-                }
-            }
             let size = r.input.len() + r.reply.text.len()
             if size > remaining { fail Problem.Detail { msg: "Private export exceeds 16 MiB." } }
             remaining -= size

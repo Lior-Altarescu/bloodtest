@@ -1,0 +1,11 @@
+namespace bloodtest
+
+priv extern service FilePrivacy {
+    fn mask(mode: u32) -> u32 = "umask";
+}
+
+// CLI process only. Set before any workers or output creation.
+priv fn restrict_output() needs { FilePrivacy } {
+    let previous = FilePrivacy.mask(63u32)
+    let _ = FilePrivacy.mask(previous | 63u32)
+}

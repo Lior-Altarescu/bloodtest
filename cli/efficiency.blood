@@ -1,5 +1,24 @@
 namespace bloodtest
 
+priv fn endpoint_revision(raw: str, mut s: Suite) -> str needs { std.sys.Env } fails { Problem } {
+    let hash = revision(raw,s)
+    let url = std.sys.Env.var_non_empty("BLOODTEST_CHAT_URL") ?? ""
+    if (std.sys.Env.var_non_empty("BLOODTEST_LOOPBACK_ONLY") ?? "")=="1" {
+        bind_local(mut s,url)?
+        return fingerprint("${hash}${fingerprint(url)}")
+    }
+    if url.is_empty() { return hash }
+    let chat = false
+    for i in 0..s.models.len() {
+        if s.models[i].provider==.Chat {
+            chat=true
+            s.models[i].endpoint_id=fingerprint(url)
+        }
+    }
+    if chat { return fingerprint("${hash}${fingerprint(url)}") }
+    hash
+}
+
 // The opt-in HTTP transport accepts only the numeric loopback address and one fixed path.
 priv fn bind_local(mut s: Suite, url: str) fails { Problem } {
     let prefix="http://127.0.0.1:"
@@ -10,6 +29,7 @@ priv fn bind_local(mut s: Suite, url: str) fails { Problem } {
     for i in 0..s.models.len() {
         if s.models[i].provider!=.Chat { fail Problem.Detail {msg:"Loopback-only mode requires chat targets."} }
         s.models[i].endpoint_id=fingerprint(url)
+        s.models[i].loopback=true
     }
 }
 
@@ -19,7 +39,7 @@ priv fn reusable_suite(s: Suite, dir: str) needs { std.sys.Fs } fails { Problem 
         fail Problem.Detail { msg:"Expected a model suite and a readable recording directory." }
     }
     for t in s.models {
-        if (t.provider == .Chat && t.endpoint_id.is_empty()) || t.provider == .Ollama {
+        if (t.provider == .Chat && (!t.loopback || t.endpoint_id.is_empty())) || t.provider == .Ollama {
             fail Problem.Detail { msg:"Local or configurable endpoints require fresh runs." }
         }
     }
@@ -65,7 +85,7 @@ priv fn plan(s: Suite, dir: str) -> Plan needs { std.sys.Fs } fails { Problem } 
             p.reused += 1
             if p.avoided_nanos is .Some(n) {
                 if estimate(t,r.reply.usage) is .Some(cost) {
-                    p.avoided_nanos = .Some(n+cost)
+                    p.avoided_nanos = add_cost(n,cost)
                 } else { p.avoided_nanos = .None }
             }
         }

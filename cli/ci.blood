@@ -90,7 +90,7 @@ priv fn publish_gate(dir: str, g: Gate, data: str, page: str) -> u8 needs { std.
     g.exit_code
 }
 
-priv fn ci_command(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fails { Problem } {
+priv fn ci_command(args: Vec<str>, privacy: Privacy) -> u8 needs { std.sys.Host, http.Client } fails { Problem } {
     if args.len() < 2 { fail .Arguments }
     let opts = gate_args(args)?
     let raw = read(args[1])?
@@ -109,6 +109,7 @@ priv fn ci_command(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fai
         if prev.dataset_hash != dataset_revision(suite) || prev.models.len()!=suite.models.len() {
             fail Problem.Detail { msg:"Cannot compare a different dataset, grading policy or variant count." }
         }
+        normalize_ids(mut prev,suite,privacy,false)?
         previous = .Some(prev)
     }
     let clients: Vec<ai.Client> = []
@@ -118,10 +119,13 @@ priv fn ci_command(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fai
     }
     if suite.models.is_empty() {
         let result = evaluate(suite, "", false)?
+        public_report(mut result,privacy)
         return publish_gate(opts.dir, gate_pair(result, opts.policy), std.json.encode(result), render(result))?
     }
     let root = if opts.live { "recordings" } else { std.path.join(opts.dir, "runs") }
-    let batch = run_matrix(suite, revision(raw, suite), root, opts.replay, clients)?
+    let hash = endpoint_revision(raw,mut suite)?
+    let batch = run_controlled(suite,hash,root,opts.replay,clients,"",1,opts.live)?
+    public_batch(mut batch,privacy,false)
     let g = gate_models(batch, opts.policy)
     if previous is .Some(old) { previous_gate(mut g,batch,old)? }
     let data = std.json.encode(batch)

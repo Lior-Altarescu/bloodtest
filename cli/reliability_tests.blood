@@ -1,0 +1,74 @@
+namespace bloodtest
+
+test "chat cache and incremental history are endpoint bound and reject edited status" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Env.Test, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        std.sys.Clock.Test.set_step(std.time.Duration { ns:1234000 })
+        let url="http://127.0.0.1:18658/v1/chat/completions"
+        let raw=PAIR.replace("openai","chat").replace("openrouter","chat")
+        let s=parse_suite(raw,".")?
+        std.sys.Env.Test.set("BLOODTEST_LOOPBACK_ONLY","1")
+        std.sys.Env.Test.set("BLOODTEST_CHAT_URL",url)
+        let hash=endpoint_revision(raw,mut s)?
+        let keys: Vec<ai.Client> = [ai.Client.chat_endpoint(url,"")?,ai.Client.chat_endpoint(url,"")?]
+        http.ClientStubCtrl.on_post("/v1/chat/completions",200,"{\"model\":\"demo\",\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"apple\"}}]}")
+        let live=run_matrix(s,hash,"runs","",keys)?
+        let dir=std.path.join("runs",live.run_id)
+        let _=run_incremental(s,hash,"runs","",keys,dir)?
+        let _=run_matrix(s,hash,"runs",dir,[])?
+        assert http.ClientStubCtrl.request_count()==2
+        for mode in ["live","replay","incremental"] {
+            let offline=parse_suite(raw,".")?
+            let key=endpoint_revision(raw,mut offline)?
+            assert read_history("runs",key,mode,offline)?.len()==1
+        }
+        std.sys.Env.Test.set("BLOODTEST_CHAT_URL",url.replace("18658","18659"))
+        let changed=endpoint_revision(raw,mut s)?
+        assert changed!=hash && (try read_history("runs",changed,"live",s)).is_err()
+        let path=std.path.join(dir,"summary.json")
+        write_data(path,read(path)?.replace("\"status\":\"pass\"","\"status\":\"invalid\""))?
+        assert (try read_history("runs",hash,"live",s)).is_err()
+    }
+}
+
+test "bounded waves preserve case order, isolate failures and leave latency unknown" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let suite=parse_suite(PAIR.replace("contains: apple","contains: apple\n  - id: second\n    input: two\n    contains: pear\n  - id: third\n    input: three\n    contains: apple"),".")?
+        let keys: Vec<ai.Client> = [ai.Client.new(.OpenAI,"dummy")?,ai.Client.new(.OpenRouter,"dummy")?]
+        http.ClientStubCtrl.on_post("/v1/responses",429,"private details")
+        http.ClientStubCtrl.on_post("/api/v1/responses",200,stub_answer("apple"))
+        for n in [0u64,9u64] { assert (try run_controlled(suite,"key","runs","",keys,"",n,true)).is_err() }
+        assert http.ClientStubCtrl.request_count()==0
+        let batch=run_controlled(suite,"key","runs","",keys,"",2,true)?
+        assert http.ClientStubCtrl.request_count()==6
+        assert batch.models[0].errors==3 && batch.models[1].passed==2
+        assert batch.models[1].trials[1].id=="second" && batch.models[1].trials[1].status=="fail"
+        assert batch.models[1].p95_us.is_none()
+        assert bench_exit(batch)==2 && !std.json.encode(batch).contains("private details")
+        let raw=read(std.path.join(std.path.join("runs",batch.run_id),"m2-c3.json"))?
+        assert std.json.decode<Recording>(raw)?.input=="three"
+    }
+}
+
+test "judge and similarity charges are included in replay and require usage and prices" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let raw=PAIR.replace("contains: apple","assertions:\n      - kind: judge\n        model: grader\n        value: fruit\n        min_percent: 70\n        input_cents_per_million: 50\n        output_cents_per_million: 100\n      - kind: similarity\n        model: vector\n        value: apple\n        min_percent: 80\n        input_cents_per_million: 10")
+        assert (try parse_suite(raw.replace("output_cents_per_million: 100",""),".")).is_err()
+        let s=parse_suite(raw,".")?
+        let c=s.cases[0].spec.clone()
+        let client=ai.Client.new(.OpenAI,"offline")?
+        http.ClientStubCtrl.on_post("/v1/responses",200,stub_answer("{\\\"score\\\":81}"))
+        http.ClientStubCtrl.on_post("/v1/embeddings",200,"{\"usage\":{\"prompt_tokens\":4,\"total_tokens\":4},\"data\":[{\"index\":0,\"embedding\":[1.0]},{\"index\":1,\"embedding\":[1.0]}]}")
+        let r=Recording {version:1,case_id:c.id.clone(),input:c.input.clone(),provider:"openai",requested_model:.Some("a"),reply:ai.parse(stub_answer("apple"))?}
+        collect_grades(client,c,mut r)?
+        let replay=std.json.decode<Recording>(std.json.encode(r))?
+        let trial=measure(s.models[0],c,replay)
+        assert trial.status=="pass" && trial.generation_cost_nanos==.Some(7000)
+        assert trial.grading_cost_nanos==.Some(3900) && trial.cost_nanos==.Some(10900)
+        c.assertions[1].input_rate=.None
+        assert measure(s.models[0],c,replay).cost_nanos.is_none()
+        c.assertions[1].input_rate=.Some(10)
+        let old=std.json.encode(r).replace("\"input_tokens\":4","\"input_tokens\":null")
+        assert measure(s.models[0],c,std.json.decode<Recording>(old)?).cost_nanos.is_none()
+        assert add_cost(18_446_744_073_709_551_615u64,1).is_none()
+    }
+}

@@ -3,6 +3,7 @@ namespace bloodtest
 /// Accept one output per case and variant. Regrade every answer locally.
 @derive(std.Json)
 priv struct AnswerRow {
+    pub conversation: bool = false
     pub id: str
     pub input: str
     pub output: str
@@ -82,7 +83,7 @@ priv fn import_answers(suite: Suite, raw: str, jsonl: bool, dir: str) needs { st
         if seen.contains(path) || render_input(model,suite.cases[index])? != row.input { fail .Mismatch }
         seen.insert(path.clone(),true)
         let reply = ai.Reply { model:model.model.clone(), text:row.output.clone(), usage:row.usage }
-        let r = Recording { version:1, case_id:row.id.clone(), input:row.input.clone(), provider:model.provider.name(),
+        let r = Recording { conversation:row.conversation, version:1, case_id:row.id.clone(), input:row.input.clone(), provider:model.provider.name(),
             latency_us:row.latency_us, reply }
         let c = suite.cases[index].spec.clone()
         c.input = row.input.clone()
@@ -100,6 +101,6 @@ priv fn import_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio }
     if args.len()!=5 || args[3]!="--out" { fail .Arguments }
     let s = load_suite(read(args[1])?,std.path.parent(args[1]) ?? ".")?
     import_answers(s,read(args[2])?,args[2].ends_with(".jsonl"),args[4])?
-    emit("Imported ${s.models.len()*s.cases.len()} answers. Run ci with --replay ${args[4]} to grade them.")?
+    emit("Imported ${s.models.len()*s.cases.len()} answers. Run ci with --replay and the output directory to grade them.")?
     0
 }

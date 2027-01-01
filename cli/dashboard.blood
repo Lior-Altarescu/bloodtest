@@ -1,0 +1,30 @@
+namespace bloodtest
+
+// Ordinals never expose labels from private historical records.
+priv fn model_panel(runs: Vec<Batch>) -> str {
+    if runs.len()==0 { return "" }
+    let last = runs[runs.len()-1]
+    let out = "<h2>Case history by variant</h2><p class=hint>Expand a variant to trace each case across runs, oldest first. Changes count consecutive pass to fail or fail to pass transitions. Errors break the sequence.</p>"
+    for i in 0..last.models.len() {
+        let m = last.models[i]
+        let label = if last.models.len()==1 { "Candidate" } else if i==0 { "Baseline" } else { "Candidate $i" }
+        out.push("<details style='margin:10px 0'><summary style='cursor:pointer;padding:14px;border:1px solid var(--line);border-radius:10px;background:white'><strong>$label</strong> · ${rate_label(m)} passed · ${m.errors} errors</summary><div class=scroll><table><thead><tr><th>Case</th><th>Timeline</th><th>Passed</th><th>Changes</th><th>Errors</th></tr></thead><tbody>")
+        for j in 0..m.trials.len() {
+            let passed: u64 = 0
+            let errors: u64 = 0
+            let flips: u64 = 0
+            let previous: str = ""
+            out.push("<tr><th scope=row>#${j+1}</th><td>")
+            for k in 0..runs.len() {
+                let status = runs[k].models[i].trials[j].status.clone()
+                let badge = if status=="pass" { passed+=1; "<span class=check>Pass</span>" } else if status=="fail" { "<span class=miss>Fail</span>" } else { errors+=1; "<b>Error</b>" }
+                if (status=="pass" && previous=="fail") || (status=="fail" && previous=="pass") { flips+=1 }
+                previous=status
+                out.push("<span title='Run #${k+1}'>$badge</span> ")
+            }
+            out.push("</td><td>$passed / ${runs.len()}</td><td>$flips</td><td>$errors</td></tr>")
+        }
+        out.push("</tbody></table></div></details>")
+    }
+    out
+}

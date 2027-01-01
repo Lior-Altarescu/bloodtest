@@ -1,0 +1,36 @@
+namespace bloodtest
+
+// Keep the v0.5 case encoding stable for existing baselines. A new optional
+// field in a derived JSON struct changes its serialized bytes even when unset.
+@derive(std.Json)
+priv struct PriorAssertion {
+    pub kind: str
+    pub value: str
+    pub weight: u64
+    pub values: Vec<str>
+    pub count: u64
+    pub model: str
+}
+
+@derive(std.Json)
+priv struct PriorCase {
+    pub id: str
+    pub input: str
+    pub min_percent: u64
+    pub assertions: Vec<PriorAssertion>
+    pub contains: str
+    pub evidence: Option<Rule>
+}
+
+priv fn case_fingerprint(c: Case) -> str {
+    if c.conversation { return fingerprint(std.json.encode(c)) }
+    let checks: Vec<PriorAssertion> = []
+    for a in c.assertions {
+        if a.input_rate.is_some() || a.output_rate.is_some() { return fingerprint(std.json.encode(c)) }
+        checks.push(PriorAssertion { kind:a.kind.clone(), value:a.value.clone(), weight:a.weight,
+            values:a.values.clone(), count:a.count, model:a.model.clone() })
+    }
+    let prior = PriorCase { id:c.id.clone(), input:c.input.clone(), min_percent:c.min_percent,
+        assertions:checks, contains:c.contains.clone(), evidence:c.evidence.clone() }
+    fingerprint(std.json.encode(prior))
+}

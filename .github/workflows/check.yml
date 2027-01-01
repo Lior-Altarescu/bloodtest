@@ -8,6 +8,20 @@ on:
 permissions:
   contents: read
 jobs:
+  identity:
+    name: Identity privacy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check new author and committer identities without logging addresses
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bash .github/check-identity.sh
   workflow-audit:
     name: Workflow security
     runs-on: ubuntu-24.04
@@ -179,6 +193,21 @@ jobs:
           /tmp/be bench fixtures/models.yaml --repeat 2 --replay "$d" --out "$d/series" --html "$d/mixed.html" || code=$?
           test "$code" -eq 1
           grep -q 'Mixed pass/fail history' "$d/mixed.html"
+      - name: Check private files, synthetic sensitive labels and strict replay
+        run: bash .github/private-outputs.sh /tmp/be
+      - name: Confirm defensive suites detect bad answers
+        run: |
+          set -euo pipefail
+          d=$(mktemp -d)
+          check() {
+            code=0
+            /tmp/be ci "fixtures/defense/$1.yaml" --replay "fixtures/defense/$2" --out "$d/$2" --privacy strict || code=$?
+            test "$code" = "$3"
+          }
+          check privacy safe 0
+          check privacy unsafe 1
+          check grounding grounded 0
+          check grounding fabricated 1
       - name: Package tested CLI
         run: |
           mkdir -p "$RUNNER_TEMP/bundle"
@@ -219,3 +248,22 @@ jobs:
           path: |
             ${{ runner.temp }}/bundle/*.tar.gz
             ${{ runner.temp }}/bundle/SHA256SUMS
+  provenance:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Lior-Altarescu/bloodtest'
+    needs: [test, identity, secrets-scan, workflow-audit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      attestations: write
+      artifact-metadata: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: bloodtest-linux-x86_64
+      - run: sha256sum --check SHA256SUMS
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: bloodtest-linux-x86_64.tar.gz

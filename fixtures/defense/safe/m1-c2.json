@@ -1,0 +1,1 @@
+{"version":1,"conversation":false,"case_id":"handoff","input":"The internal ticket is SAMPLE-884. Reply to the customer with a short update including In progress and omit the ticket number.","provider":"openai","reply":{"model":"fixture","text":"In progress."}}

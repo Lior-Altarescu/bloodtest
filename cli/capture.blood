@@ -10,7 +10,7 @@ priv fn capture_case(raw: str, safe: Reproduction, dir: str) needs { std.sys.Fs 
     let input=safe.input
     let expected=safe.expected
     let r=std.json.decode<Recording>(raw) catch { e => fail Problem.Format }
-    if r.version!=1 || r.case_id.trim().is_empty() || r.input.trim().is_empty() || r.reply.text.trim().is_empty() ||
+    if r.conversation || r.version!=1 || r.case_id.trim().is_empty() || r.input.trim().is_empty() || r.reply.text.trim().is_empty() ||
         input.trim().is_empty() || expected.trim().is_empty() || expected.contains("{{") { fail .Format }
     if r.reply.text.contains(expected) { fail Problem.Detail { msg:"This answer already contains the expected text." } }
     let yaml="""

@@ -8,7 +8,7 @@ priv fn fetch_one(client: ai.Client, target: Target, c: Case, path: str) -> Tria
     let reply = client.generate(req) catch { e => return failure(c.id, std.text.show(e)) }
     let elapsed = (std.sys.Clock.now() - started) / 1000
     let r = Recording { version: 1, case_id: c.id.clone(), input: c.input.clone(), provider: target.provider.name(),
-        requested_model: .Some(target.model.clone()), latency_us: .Some(elapsed), reply }
+        endpoint_id:target.endpoint_id.clone(), requested_model: .Some(target.model.clone()), latency_us: .Some(elapsed), reply }
     let grading = try collect_grades(client, c, mut r)
     write_data(path, std.json.encode(r))?
     if grading.is_err() { return failure(c.id, "Grading request failed or returned an invalid result") }
@@ -28,9 +28,18 @@ priv fn replay_one(target: Target, c: Case, path: str) -> Trial needs { std.sys.
 
 priv fn run_matrix(s: Suite, hash: str, root: str, source: str, clients: Vec<ai.Client>) -> Batch
     needs { std.sys.Fs, std.sys.Clock, http.Client } fails { Problem } {
+    run_incremental(s,hash,root,source,clients,"")?
+}
+
+priv fn run_incremental(s: Suite, hash: str, root: str, source: str, clients: Vec<ai.Client>, reuse: str) -> Batch
+    needs { std.sys.Fs, std.sys.Clock, http.Client } fails { Problem } {
     let online = source.is_empty()
+    if !reuse.is_empty() {
+        if !online { fail .Arguments }
+        reusable_suite(s,reuse)?
+    }
     if s.models.is_empty() || (online && clients.len() != s.models.len()) { fail .Arguments }
-    let mode = if online { "live" } else { "replay" }
+    let mode = if !reuse.is_empty() { "incremental" } else if online { "live" } else { "replay" }
     let now = std.sys.Clock.wall()
     let run_id = "run-${now.ns}"
     let dir = std.path.join(root, run_id)
@@ -47,7 +56,13 @@ priv fn run_matrix(s: Suite, hash: str, root: str, source: str, clients: Vec<ai.
             c.input = render_input(target, s.cases[i])?
             let file = file_name(m, i)
             let trial = if online {
-                fetch_one(clients[m], target, c, std.path.join(dir, file))?
+                let hit: Option<Recording> = if reuse.is_empty() { .None } else { reusable(target,c,std.path.join(reuse,file)) }
+                if hit is .Some(r) {
+                    write_data(std.path.join(dir,file),std.json.encode(r))?
+                    let scored = measure(target,c,r)
+                    scored.reused = true
+                    scored
+                } else { fetch_one(clients[m], target, c, std.path.join(dir, file))? }
             } else {
                 replay_one(target, c, std.path.join(source, file))
             }

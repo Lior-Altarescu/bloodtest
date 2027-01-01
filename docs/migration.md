@@ -24,7 +24,8 @@ The included export is synthetic. Inspect [the input](../fixtures/compat.yaml) a
 | Tests | Inline list, one relative YAML file, a list of YAML files or a directory wildcard ending in `/*.yaml`. File names sort lexically. IDs use test order starting at case-1. |
 | Variables | Literal defaultTest.vars plus per-test overrides. Map `input` to the native input field. Additional variables go under vars. |
 | Assertions | equals, is-json without a schema, contains, not-contains, icontains, not-icontains, contains-any, contains-all, icontains-any, icontains-all, starts-with. Positive integer weights up to 10000. |
-| Custom code or grading defaults | Blocked. No automatic rewriting of JavaScript, thresholds, external tools, webhooks, regex dialects or model rubrics. |
+| Shared checks | Supported `defaultTest.assert` rules apply to every case before local checks, including external files. Each inherited check counts toward the 64-check limit per case. |
+| Custom code or other grading defaults | Blocked. No automatic rewriting of JavaScript, thresholds, external tools, webhooks, regex dialects or model rubrics. |
 | Labels | Provider labels and metric names are omitted. Description becomes a case title. Inspect stable identifiers before comparing history. |
 | Output export | A JSON object with results.results rows. Require testIdx, provider.id, the exact rendered string in prompt.raw and a string response.output. Match every case and variant exactly once. Ambiguous, incomplete or stale results fail. Integer latencyMs can be preserved. Original scores, costs and provider usage are discarded. |
 
@@ -89,9 +90,21 @@ Native checks also include contains-none, not-regex, ends-with, JSON schema, cos
 |---|---|
 | openai | OPENAI_API_KEY, Responses API |
 | openrouter | OPENROUTER_API_KEY, Responses API |
-| ollama | Local [Ollama](https://docs.ollama.com/api/openai-compatibility) on 127.0.0.1 port 11434 with the requested model installed |
+| ollama | For a local Ollama server use the chat configuration below. The default live transport blocks private addresses. |
 | gemini | GEMINI_API_KEY, [Gemini chat compatibility](https://ai.google.dev/gemini-api/docs/openai) |
 | anthropic | ANTHROPIC_API_KEY, [Claude chat compatibility](https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk) |
 | chat | BLOODTEST_CHAT_URL ending in /chat/completions and optional BLOODTEST_CHAT_KEY. Use HTTPS outside loopback. The suite cannot supply the URL. |
 
-Chat targets use one user message and require a completed text response. No streaming, tools or embedding calls on those adapters. They are covered by HTTP stubs. Use synthetic data and test credentials only. The individual record and import commands retain the original Responses format.
+Chat targets use one user message and require a completed text response. No streaming, tools or embedding calls on those adapters. They are covered by HTTP stubs and a loopback chat benchmark. Use synthetic data and test credentials only. The individual record and import commands retain the original Responses format.
+
+### Explicit local chat transport
+
+For a trusted local OpenAI-compatible test server with a `chat` model, set both environment variables below in a dedicated shell. Use synthetic prompts. Unset `BLOODTEST_CHAT_KEY` unless the server requires its own test credential.
+
+```sh
+export BLOODTEST_LOOPBACK_ONLY=1
+export BLOODTEST_CHAT_URL=http://127.0.0.1:11434/v1/chat/completions
+bloodtest eval local.yaml --live --out private
+```
+
+Only `eval` and `bench` can use this transport for live calls. Mixed providers, alternate paths, hostnames and non-loopback addresses are rejected. The URL is supplied by the operator. An endpoint fingerprint separates cached answers across ports. Use a fresh directory after replacing a model under the same name or changing accounts.

@@ -1,0 +1,96 @@
+namespace bloodtest
+
+test "local runs require one numeric loopback endpoint and never reuse across ports" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let endpoint="http://127.0.0.1:18658/v1/chat/completions"
+        let s=parse_suite(PAIR.replace("openai","chat").replace("openrouter","chat"),".")?
+        let mixed=parse_suite(PAIR,".")?
+        assert (try bind_local(mut mixed,endpoint)).is_err()
+        for bad in ["localhost:80","127.0.0.1:0","127.0.0.1:99999","127.0.0.1:80@host","10.0.0.1:80","127.0.0.1:80/extra"] {
+            assert (try bind_local(mut s,"http://$bad/v1/chat/completions")).is_err()
+        }
+        bind_local(mut s,endpoint)?
+        let keys: Vec<ai.Client> = [ai.Client.chat_endpoint(endpoint,"")?,ai.Client.chat_endpoint(endpoint,"")?]
+        http.ClientStubCtrl.on_post("/v1/chat/completions",200,"{\"model\":\"demo\",\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"apple\"}}]}")
+        let b=run_matrix(s,"key","runs","",keys)?
+        let dir=std.path.join("runs",b.run_id)
+        assert plan(s,dir)?.reused==2
+        bind_local(mut s,endpoint.replace("18658","18659"))?
+        assert plan(s,dir)?.reused==0
+    }
+}
+
+test "large datasets allow ten thousand rows and reject the next one" {
+    let data="id,input,expected\n"
+    for i in 0..10000 { data.push("case$i,test,ok\n") }
+    assert examples(data,"large.csv")?.len()==10000
+    data.push("extra,test,ok\n")
+    assert (try examples(data,"large.csv")).is_err()
+}
+
+test "a changed model refreshes one of two calls and cached failures are regraded" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        std.sys.Clock.Test.set_step(std.time.Duration { ns: 1234000 })
+        let before=parse_suite(PAIR,".")?
+        let keys: Vec<ai.Client> = [ai.Client.new(.OpenAI,"dummy")?,ai.Client.new(.OpenRouter,"dummy")?]
+        http.ClientStubCtrl.on_post("/v1/responses",200,stub_answer("apple"))
+        http.ClientStubCtrl.on_post("/api/v1/responses",200,stub_answer("apple"))
+        let first=run_matrix(before,"v1","runs","",keys)?
+        let dir=std.path.join("runs",first.run_id)
+        assert http.ClientStubCtrl.request_count()==2
+        let changed=parse_suite(PAIR.replace("model: b","model: c").replace("contains: apple","contains: plum"),".")?
+        let p=plan(changed,dir)?
+        assert p.reused==1 && p.fresh.len()==1 && p.avoided_nanos==.Some(7000)
+        let next=run_incremental(changed,"v2","runs","",keys,dir)?
+        assert http.ClientStubCtrl.request_count()==3
+        assert reuse_summary(next).contains("1/2 reused")
+        assert reuse_summary(next).contains("estimated avoided: USD 0.000007000")
+        assert next.mode=="incremental" && next.models[0].trials[0].reused
+        assert next.models[0].trials[0].status=="fail" && bench_exit(next)==1
+        assert plan(changed,std.path.join("runs",next.run_id))?.reused==2
+        assert plan(before,dir)?.avoided_nanos.is_none()
+        assert plan(parse_suite(PAIR.replace("a fruit","a vegetable"),".")?,dir)?.reused==0
+        assert (try plan(before,"missing")).is_err()
+        let same=run_incremental(before,"v1","runs","",keys,dir)?
+        assert http.ClientStubCtrl.request_count()==3 && bench_exit(same)==0
+        assert read_history("runs","v1","live",before)?.len()==1
+    }
+}
+
+test "trial thresholds compare exact fractions and never forgive a missing result" {
+    let t=Trial {id:"one",status:"pass"}
+    let a=Batch {name:"x",run_id:"x",started:"x",mode:"replay",suite_hash:"x",models:[Stats {provider:"openai",model:"demo",trials:[t]}]}
+    let runs: Vec<Batch> = [a.clone(),a.clone(),a.clone()]
+    runs[1].models[0].trials[0].status="fail"
+    assert reliability(mut runs,66)==0
+    assert reliability(mut runs,67)==1
+    assert runs[2].models[0].trials[0].sample_passes==2
+    runs[0].models[0].trials[0].status="error"
+    assert reliability(mut runs,0)==2
+}
+
+test "Promptfoo shared checks apply with and without local checks and block custom code" {
+    provide { std.sys.MemFs } {
+        let raw=COMPAT.replace("defaultTest:","defaultTest:\n  assert:\n    - type: not-contains\n      value: forbidden")
+        let m=migration(raw,".")?
+        assert m.checks==3 && m.portable==1 && m.issues.is_empty()
+        assert parse_suite(m.suite,".")?.cases[0].spec.assertions.len()==3
+        let blocked=migration(raw.replace("type: not-contains","type: javascript"),".")?
+        assert blocked.portable==0 && blocked.unsupported==2
+        let only=migration("$raw\n  - vars:\n      word: hello\n      input: Sam\n",".")?
+        assert only.checks==4 && only.portable==2
+    }
+}
+
+test "capture writes only the supplied reproduction and refuses an already passing answer" {
+    provide { std.sys.MemFs } {
+        let raw="""
+            {"version":1,"case_id":"secret-id","input":"secret-input","provider":"openai","reply":{"model":"secret-model","text":"secret-answer"}}
+            """
+        capture_case(raw,Reproduction {input:"Synthetic prompt",expected:"required"},"out")?
+        let yaml=read("out/suite.yaml")?
+        assert !yaml.contains("secret") && yaml.contains("required")
+        assert (try capture_case(raw,Reproduction {input:"test",expected:"secret"},"other")).is_err()
+        assert (try capture_case(raw,Reproduction {input:"test",expected:"required"},"out")).is_err()
+    }
+}

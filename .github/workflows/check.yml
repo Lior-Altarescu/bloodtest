@@ -1,8 +1,32 @@
 name: Offline checks
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '31 5 * * *'
 permissions:
   contents: read
 jobs:
+  workflow-audit:
+    name: Workflow security
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install verified zizmor
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://github.com/zizmorcore/zizmor/releases/download/v1.34.0/zizmor-x86_64-unknown-linux-gnu.tar.gz -o zizmor.tar.gz
+          echo '00033f081cb32597a3b65c1eb127d463fa2ea3a568ff3f0c0a0b7eeb4c0fed50  zizmor.tar.gz' | sha256sum -c -
+          tar -xzf zizmor.tar.gz zizmor
+      - name: Check workflows and pinned actions against published advisories
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          "$RUNNER_TEMP/zizmor" --no-progress --min-severity medium --format github .github/workflows action.yml .github/dependabot.yml
   secrets-scan:
     name: Secrets
     runs-on: ubuntu-24.04
@@ -40,6 +64,24 @@ jobs:
           blood lint
           blood test
           blood build bloodtest.main -o /tmp/be
+      - name: Verify incremental plans and trial gates from a consumer directory
+        run: |
+          d=$(mktemp -d)
+          cp -R fixtures "$d/"
+          cd "$d"
+          /tmp/be diff fixtures/prompts.yaml --base fixtures/prompts --json | jq -e '.reused==8 and .avoided_nanos==324000'
+          sed -i 's/It broke after one use./It broke again./' fixtures/reviews.csv
+          /tmp/be diff fixtures/prompts.yaml --base fixtures/prompts --json | jq -e '.reused==6 and .fresh==["m1-c2.json","m2-c2.json"]'
+          /tmp/be capture fixtures/prompts/m1-c2.json --input 'Does this work?' --expect positive --out sample
+          /tmp/be validate sample/suite.yaml
+          cp -r fixtures/round1 trial-1
+          cp -r fixtures/round3 trial-2
+          /tmp/be eval fixtures/models.yaml --repeat 2 --replay . --min-reliability 0 --out runs --html trials.html
+          grep -q '/2 passed' trials.html
+          mv trial-2/m1-c1.json missing.json
+          code=0
+          /tmp/be eval fixtures/models.yaml --repeat 2 --replay . --min-reliability 0 --out errors || code=$?
+          test "$code" -eq 2
       - name: Confirm pass, regression and missing evidence
         run: |
           set -eu
@@ -145,6 +187,31 @@ jobs:
           cd "$RUNNER_TEMP/bundle"
           tar -czf bloodtest-linux-x86_64.tar.gz bloodtest LICENSE notices
           sha256sum bloodtest-linux-x86_64.tar.gz > SHA256SUMS
+      - name: Verify the packaged release from an independent local Git repository
+        run: |
+          set -euo pipefail
+          consumer=$(mktemp -d)
+          git init -q "$consumer"
+          cp "$RUNNER_TEMP"/bundle/{*.tar.gz,SHA256SUMS} "$consumer/"
+          cd "$consumer"
+          sha256sum --check SHA256SUMS
+          tar -xzf bloodtest-linux-x86_64.tar.gz
+          test -s LICENSE
+          test -s notices/blood/LICENSE
+          test "$(./bloodtest --version)" = 'BloodTest 0.5.0'
+          ./bloodtest init returns
+          ./bloodtest ci returns/suite.yaml --replay returns/answers --out pass
+          for f in gate.json results.json report.html summary.md junit.xml; do test -s "pass/$f"; done
+          grep_status=0
+          grep -riF 'Can I return my shoes?' pass > /dev/null || grep_status=$?
+          test "$grep_status" -eq 1
+          sed -i 's/You can return unused shoes within 30 days./A refund is guaranteed./' returns/answers/m2-c1.json
+          code=0
+          ./bloodtest ci returns/suite.yaml --replay returns/answers --baseline pass/results.json --out regression || code=$?
+          test "$code" -eq 1
+          code=0
+          ./bloodtest ci returns/suite.yaml --replay returns/answers --baseline absent.json --out missing || code=$?
+          test "$code" -eq 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: bloodtest-linux-x86_64

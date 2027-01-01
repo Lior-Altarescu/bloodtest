@@ -17,12 +17,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          path: action-src
           persist-credentials: false
+      - name: Prepare a separate consumer workspace
+        run: cp -R action-src/fixtures fixtures
       - name: Look up the last successful check on the exact base commit
         if: github.event_name == 'pull_request'
         id: previous
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           BASE: ${{ github.event.pull_request.base.sha }}
           REQUIRED: ${{ vars.BLOODTEST_REQUIRE_BASELINE }}
         run: |
@@ -41,14 +45,28 @@ jobs:
           fi
           echo "::notice::No compatible base artifact. Running the within-suite gate only."
           if [[ "$REQUIRED" == true ]]; then exit 2; fi
-      - uses: ./
+      - name: Check out base recordings without running base code
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .bloodtest-base
+          sparse-checkout: fixtures/prompts
+          persist-credentials: false
+      - uses: ./action-src
         id: score
         with:
           suite: fixtures/prompts.yaml
           replay: fixtures/prompts
+          base-recordings: ${{ github.event_name == 'pull_request' && '.bloodtest-base/fixtures/prompts' || '' }}
           baseline: ${{ steps.previous.outputs.file }}
           min-pass: '100'
           max-regressions: '0'
+      - name: Validate the pull request preview output
+        if: github.event_name == 'pull_request'
+        env:
+          REUSABLE: ${{ steps.score.outputs.reusable }}
+        run: '[[ "$REUSABLE" =~ ^[0-9]+$ ]]'
 
   comment:
     if: >-

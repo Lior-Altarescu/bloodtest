@@ -33,6 +33,7 @@ priv struct Ledger {
 
 @derive(std.Json)
 priv struct Recording {
+    pub endpoint_id: str = ""
     pub version: u64
     pub case_id: str
     pub input: str

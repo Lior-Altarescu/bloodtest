@@ -1,6 +1,7 @@
 namespace bloodtest
 
 priv struct Target {
+    pub endpoint_id: str = ""
     pub label: str = ""
     pub prompt: str = "{{input}}"
     pub provider: ai.Provider
@@ -87,6 +88,10 @@ priv fn estimate(t: Target, usage: Option<ai.Usage>) -> Option<u64> {
 @derive(std.Json)
 priv struct Trial {
     pub id: str
+    pub reused: bool = false
+    pub sample_count: u64 = 0
+    pub sample_passes: u64 = 0
+    pub sample_errors: u64 = 0
     pub unstable: bool = false
     pub prompt: Option<str> = .None
     pub answer: Option<str> = .None

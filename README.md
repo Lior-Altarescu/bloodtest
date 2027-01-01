@@ -79,7 +79,7 @@ Open **report.html**. Two prompts classify the same four reviews using one model
 
 ## Define an evaluation
 
-The [example suite](fixtures/prompts.yaml) pairs a [CSV dataset](fixtures/reviews.csv) with two prompts. Every variant runs against every row. Prompt order comes first, then model order. With multiple combinations the first is the baseline. A single combination is scored directly. Use 1–8 combinations and 1–1000 cases.
+The [example suite](fixtures/prompts.yaml) pairs a [CSV dataset](fixtures/reviews.csv) with two prompts. Every variant runs against every row. Prompt order comes first, then model order. With multiple combinations the first is the baseline. A single combination is scored directly. Use 1–8 combinations. Inline YAML supports 1–1,000 cases. CSV and JSONL support up to 10,000 case-variant pairs. Split large runs to keep individual files and summaries below 8 MiB.
 
 ```yaml
 name: Review sentiment
@@ -117,7 +117,19 @@ For a live experiment, replace demo-model with a real model ID and update or rem
 
 Use `--include-text` with bench and HTML or JSON only when it is safe to share the rendered prompts and outputs. History summaries and CI reports omit them by default. Replaying with changed prompt text returns exit 2. Refresh recordings when the prompts change.
 
+[Benchmark results](docs/benchmark.md) · [Daily security and dependency checks](docs/automation.md#daily-security-checks) · [Local chat setup](docs/migration.md#explicit-local-chat-transport)
+
 ## Gate a pull request
+
+**BloodTest AI Eval Gate** runs offline. [Marketplace release plan](docs/marketplace.md) · [Request savings and reliability examples](docs/efficiency.md)
+
+Preview a selective refresh without a key. Change one review in the four-review example and six of the eight existing answers can still be graded.
+
+```sh
+bloodtest diff fixtures/prompts.yaml --base fixtures/prompts
+```
+
+Use `eval --live --reuse DIR` only with trusted recordings. Missing or mismatched answers trigger paid requests. Use `--repeat N --min-reliability PERCENT` separately to test fresh trials. The HTML dashboard shows pass counts and estimated generation cost per pass. Use `capture` to turn a failing answer into a synthetic regression case.
 
 [Set up automatic baseline retrieval and optional status comments](docs/automation.md).
 

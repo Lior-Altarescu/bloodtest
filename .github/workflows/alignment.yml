@@ -50,6 +50,9 @@ jobs:
             blood rewrite --from "$PREVIOUS" --to "$VERSION" --apply --allow-dirty
           fi
           blood pkg update
+          cp package.lock "$RUNNER_TEMP/bloodeval-before.lock"
+          blood pkg fetch
+          cmp "$RUNNER_TEMP/bloodeval-before.lock" package.lock
           blood pkg fetch --frozen
           blood check
           blood lint

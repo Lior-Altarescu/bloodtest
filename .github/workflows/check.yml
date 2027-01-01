@@ -16,6 +16,9 @@ jobs:
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
       - name: Check and build
         run: |
+          cp package.lock "$RUNNER_TEMP/bloodeval-before.lock"
+          blood pkg fetch
+          cmp "$RUNNER_TEMP/bloodeval-before.lock" package.lock
           blood pkg fetch --frozen
           blood check
           blood lint

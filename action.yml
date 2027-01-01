@@ -48,6 +48,9 @@ runs:
         cd "$GITHUB_ACTION_PATH"
         sdk=$(bash .github/setup-sdk.sh)
         export PATH="$sdk:/usr/lib/llvm-18/bin:$PATH"
+        cp package.lock "$RUNNER_TEMP/bloodeval-before.lock"
+        blood pkg fetch
+        cmp "$RUNNER_TEMP/bloodeval-before.lock" package.lock
         blood pkg fetch --frozen
         blood build bloodeval.main -o "$work/be"
         echo "work=$work" >> "$GITHUB_OUTPUT"

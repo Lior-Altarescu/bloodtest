@@ -12,6 +12,8 @@
   <a href="#quick-start"><img alt="Offline replay needs no API key" src="https://img.shields.io/badge/offline_replay-no_API_key-61efb2?style=flat-square&amp;labelColor=171717"></a>
   <a href="https://github.com/Lior-Altarescu/bloodtest/actions/workflows/check.yml"><img alt="Offline checks" src="https://github.com/Lior-Altarescu/bloodtest/actions/workflows/check.yml/badge.svg"></a>
   <a href="https://github.com/Lior-Altarescu/bloodtest/actions/workflows/bloodtest.yml"><img alt="AI regression gate" src="https://github.com/Lior-Altarescu/bloodtest/actions/workflows/bloodtest.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache_2.0-61efb2?style=flat-square&amp;labelColor=171717"></a>
+  <a href="https://github.com/hashgraph-online/awesome-blood#command-line-tools"><img alt="Listed in Awesome Blood" src="https://img.shields.io/badge/Awesome_Blood-listed-f13638?style=flat-square&amp;labelColor=171717"></a>
 </p>
 
 <p align="center">
@@ -53,6 +55,10 @@ Already using Promptfoo? Run `bloodtest migrate promptfooconfig.yaml --html cove
 [CI settings](docs/automation.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 [Roadmap and coverage gaps](docs/roadmap.md) · [Apache License 2.0](LICENSE) · [Blood runtime notices](notices/)
+
+## Featured in
+
+[Awesome Blood](https://github.com/hashgraph-online/awesome-blood#command-line-tools) lists BloodTest under **Command-Line Tools** for replaying AI responses, comparing prompts, and checking for regressions in CI.
 
 ## Install or build
 

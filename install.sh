@@ -3,9 +3,9 @@
 set -euo pipefail
 [[ $(uname -sm) == 'Linux x86_64' ]] || { echo 'Requires Linux x86_64' >&2; exit 2; }
 repo=Lior-Altarescu/bloodtest
-version=v0.5.0
-commit=e4b5685c8d5161b60ec26d4cb4ee3c91dd9e5dcc
-sha=0d9190b29fdad03f7651d56f8ccab36ee5b62941e5b3bf45211698019464025e
+version=v0.6.0
+commit=508908355026ea3fa10019c0fc059081afb7443e
+sha=56b7665a1d28c2e857e08e961d6d97ec18580a2ff766c7164f0868304d831d2a
 archive=bloodtest-linux-x86_64.tar.gz
 dir=$(mktemp -d)
 trap 'rm -f "$dir/$archive" "$dir/bloodtest"; rmdir "$dir"' EXIT

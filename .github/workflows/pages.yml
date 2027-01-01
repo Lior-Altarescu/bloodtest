@@ -1,16 +1,25 @@
 name: Publish demo
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/pages.yml'
+      - '.github/setup-sdk.sh'
+      - 'package.lock'
+      - 'fixtures/prompts.yaml'
+      - 'fixtures/prompts/**'
+      - 'fixtures/reviews.csv'
+      - 'site/**'
   push:
     branches: [main]
 permissions:
   contents: read
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   build:
-    if: github.event.repository.private == false && github.ref == 'refs/heads/main'
+    if: github.event.repository.private == false && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -26,17 +35,20 @@ jobs:
           # Only reviewed demo data can appear in a public report with full text.
           git ls-files -s fixtures/prompts.yaml fixtures/prompts fixtures/reviews.csv | sha256sum | grep -q '^bc93a9ee417a9b8d95105e2103c638714c1d135d8b0264587d0ab991dc7506c7 '
           git diff --quiet -- fixtures/prompts.yaml fixtures/prompts fixtures/reviews.csv
-          blood pkg fetch --frozen
+          blood pkg fetch
           git diff --exit-code -- package.lock
+          blood pkg fetch --frozen
           blood build bloodtest.main -o /tmp/bloodtest
           mkdir _site
           cp site/index.html site/style.css docs/bloodtest.png _site/
           /tmp/bloodtest bench fixtures/prompts.yaml --replay fixtures/prompts --out "$RUNNER_TEMP/runs" --include-text --html _site/report.html
           test -s _site/report.html
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           path: _site
   deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     permissions:
       pages: write

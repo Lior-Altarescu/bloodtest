@@ -1,4 +1,4 @@
-namespace bloodeval
+namespace bloodtest
 
 priv fn needs_network(args: Vec<str>) -> bool {
     if args.is_empty() { return false }
@@ -41,7 +41,7 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
             else if arg == "--html" { output = args[i].clone() }
             else { source = args[i].clone() }
             i += 1
-        } else { fail Problem.Detail { msg: "Unexpected option '$arg'. See bloodeval --help." } }
+        } else { fail Problem.Detail { msg: "Unexpected option '$arg'. See bloodtest --help." } }
     }
     if include_text && output.is_empty() && !json { fail .Arguments }
     if root.is_empty() { root = "recordings" }

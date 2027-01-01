@@ -1,4 +1,4 @@
-namespace bloodeval
+namespace bloodtest
 
 test "grade each assertion independently and reject malformed rules" {
     let r = Recording { version:1, case_id:"a", input:"prompt", provider:"openai", reply:ai.Reply { model:"m", text:"apple" } }

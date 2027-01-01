@@ -1,4 +1,4 @@
-namespace bloodeval
+namespace bloodtest
 
 @derive(std.Json)
 priv struct Rule {

@@ -1,4 +1,4 @@
-name: BloodEval
+name: BloodTest
 description: Gate a pull request on recorded AI responses, evidence, cost and latency.
 inputs:
   suite:
@@ -21,7 +21,7 @@ inputs:
     default: ''
   artifact-name:
     description: Unique report artifact name for this run
-    default: bloodeval
+    default: bloodtest
 outputs:
   exit-code:
     description: '0 passed, 1 policy violation, 2 evaluation error'
@@ -32,12 +32,12 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Build the pinned BloodEval CLI
+    - name: Build the pinned BloodTest CLI
       shell: bash
       id: build
       run: |
         set -euo pipefail
-        work=$(mktemp -d "$RUNNER_TEMP/bloodeval.XXXXXXXX")
+        work=$(mktemp -d "$RUNNER_TEMP/bloodtest.XXXXXXXX")
         cd "$work"
         curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz -o sdk.tgz
         echo "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  sdk.tgz" | sha256sum --check -
@@ -46,7 +46,7 @@ runs:
         export PATH="$work/sdk:/usr/lib/llvm-18/bin:$PATH"
         cd "$GITHUB_ACTION_PATH"
         blood pkg fetch
-        blood build bloodeval.main -o "$work/be"
+        blood build bloodtest.main -o "$work/be"
         echo "work=$work" >> "$GITHUB_OUTPUT"
     - name: Evaluate recorded responses
       id: evaluate
@@ -73,7 +73,7 @@ runs:
         if [[ -s "$WORK/reports/summary.md" ]]; then
           cat "$WORK/reports/summary.md" >> "$GITHUB_STEP_SUMMARY"
         else
-          echo '## BloodEval could not produce a report. Check the evaluation logs.' >> "$GITHUB_STEP_SUMMARY"
+          echo '## BloodTest could not produce a report. Check the evaluation logs.' >> "$GITHUB_STEP_SUMMARY"
           exit 2
         fi
     - name: Upload only the five report files
@@ -96,7 +96,7 @@ runs:
         CODE: ${{ steps.evaluate.outputs.code }}
       run: |
         case "$CODE" in
-          0) echo "BloodEval passed." ;;
-          1) echo "::error::BloodEval policy failed. Inspect the job summary and reports."; exit 1 ;;
-          *) echo "::error::BloodEval could not verify all required evidence and metrics."; exit 2 ;;
+          0) echo "BloodTest passed." ;;
+          1) echo "::error::BloodTest policy failed. Inspect the job summary and reports."; exit 1 ;;
+          *) echo "::error::BloodTest could not verify all required evidence and metrics."; exit 2 ;;
         esac

@@ -1,4 +1,4 @@
-namespace bloodeval
+namespace bloodtest
 
 @derive(Copy, std.Json)
 priv struct Policy {
@@ -10,7 +10,7 @@ priv struct Policy {
 
 priv struct GateArgs {
     pub policy: Policy = Policy {}
-    pub dir: str = "bloodeval-ci"
+    pub dir: str = "bloodtest-ci"
     pub replay: str = ""
     pub live: bool = false
 }

@@ -1,4 +1,4 @@
-namespace bloodeval
+namespace bloodtest
 
 priv fn gate_label(code: u8) -> str {
     match code { 0 => "PASS", 1 => "FAIL", _ => "ERROR" }
@@ -20,7 +20,7 @@ priv fn identifier(value: str) -> str {
 }
 
 priv fn gate_summary(g: Gate) -> str {
-    let out = "## BloodEval · ${gate_label(g.exit_code)}\n\n"
+    let out = "## BloodTest · ${gate_label(g.exit_code)}\n\n"
     out.push("Minimum pass rate **${g.policy.min_pass}%** · Maximum regressions **${g.policy.max_regressions}**")
     if g.policy.max_cost_microusd is .Some(limit) { out.push(" · Budget **$limit micro-USD**") }
     if g.policy.max_p95_ms is .Some(limit) { out.push(" · p95 ceiling **$limit ms**") }
@@ -46,7 +46,7 @@ priv fn junit(g: Gate) -> str {
     let errors: u64 = 0
     let body: str = ""
     for c in g.candidates {
-        body.push("<testcase classname='BloodEval' name='${identifier(c.name)}'>")
+        body.push("<testcase classname='BloodTest' name='${identifier(c.name)}'>")
         let why = std.text.join(c.violations, ", ")
         if c.incomplete {
             errors += 1
@@ -57,7 +57,7 @@ priv fn junit(g: Gate) -> str {
         }
         body.push("</testcase>\n")
     }
-    "<testsuite name='BloodEval' tests='${g.candidates.len()}' failures='$failures' errors='$errors'>\n$body</testsuite>\n"
+    "<testsuite name='BloodTest' tests='${g.candidates.len()}' failures='$failures' errors='$errors'>\n$body</testsuite>\n"
 }
 
 priv fn gate_page(g: Gate, page: str) -> str {

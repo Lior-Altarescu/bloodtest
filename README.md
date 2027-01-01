@@ -79,7 +79,7 @@ Open **report.html**. Two prompts classify the same four reviews using one model
 
 ## Define an evaluation
 
-The [example suite](fixtures/prompts.yaml) pairs a [CSV dataset](fixtures/reviews.csv) with two prompts. Every variant runs against every row. Prompt order comes first, then model order. With multiple combinations the first is the baseline. A single combination is scored directly. Use 1–8 combinations and 1–1000 cases.
+The [example suite](fixtures/prompts.yaml) pairs a [CSV dataset](fixtures/reviews.csv) with two prompts. Every variant runs against every row. Prompt order comes first, then model order. With multiple combinations the first is the baseline. A single combination is scored directly. Use 1–8 combinations. Inline YAML supports 1–1,000 cases. CSV and JSONL support up to 10,000 case-variant pairs. Split large runs to keep individual files and summaries below 8 MiB.
 
 ```yaml
 name: Review sentiment
@@ -116,6 +116,8 @@ For JSONL, change the dataset path to a file with one object like `{"id":"damage
 For a live experiment, replace demo-model with a real model ID and update or remove the example rates. Set the corresponding environment variable and use `bench SUITE --live`. A judge or similarity rule sends an additional request to the same provider for each answer. Use at most one of each per case. Only use models supporting the relevant endpoint. **Cost and latency metrics cover answer generation only.** Grader failures count as errors. Review judge decisions because generated answers can influence grading. Replay requires matching saved grades or vectors. Digest checks detect changed inputs or answers but cannot certify who produced a recording.
 
 Use `--include-text` with bench and HTML or JSON only when it is safe to share the rendered prompts and outputs. History summaries and CI reports omit them by default. Replaying with changed prompt text returns exit 2. Refresh recordings when the prompts change.
+
+[Benchmark results](docs/benchmark.md) · [Daily security and dependency checks](docs/automation.md#daily-security-checks) · [Local chat setup](docs/migration.md#explicit-local-chat-transport)
 
 ## Gate a pull request
 

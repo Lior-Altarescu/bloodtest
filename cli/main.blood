@@ -145,7 +145,7 @@ priv fn run(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fails { Pr
     if command == "ci" { return ci_command(args)? }
     if command == "bench" || command == "eval" || command == "history" { return benchmark(args)? }
     if command == "run" || command == "list" || command == "validate" { return suite_command(args)? }
-    if command == "--version" { emit("BloodTest 0.5.0-dev")?; return 0 }
+    if command == "--version" { emit("BloodTest 0.5.0")?; return 0 }
     let n: u64 = match command {
         "replay" => 3
         "compare" => 4

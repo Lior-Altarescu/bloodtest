@@ -31,7 +31,7 @@ bloodtest eval suite.yaml --live --reuse private/run-123 --out private --html re
 
 The base is a directory of trusted recordings, such as a reviewed checkout or a previous live run. The GitHub workflow checks out the exact PR base SHA. A Git ref alone is insufficient. Files match by position, version, case ID, rendered prompt, provider and requested model. A reordered suite may miss safe matches. Missing, unreadable, stale or malformed entries can trigger fresh requests, up to the entire matrix. Even an all-hit live run requires credentials.
 
-Use only trusted data and the same model revision, account and settings. Aliases can drift. Force a full refresh by omitting `--reuse` when measuring current model behavior. Local/custom endpoints, external evidence, judges, embeddings and repeated trials are excluded from selective reuse. Reused answers are graded again, even when the previous answer failed. The new private directory includes both fresh and copied answers. Incremental runs are separated from ordinary live history. Recorded latency includes old observations.
+Use only trusted data and the same model revision, account and settings. Aliases can drift. Force a full refresh by omitting `--reuse` when measuring current model behavior. The [explicit loopback transport](migration.md#explicit-local-chat-transport) can reuse matching endpoint fingerprints. Other custom endpoints, external evidence, judges, embeddings and repeated trials are excluded from selective reuse. Reused answers are graded again, even when the previous answer failed. The new private directory includes both fresh and copied answers. Incremental runs are separated from ordinary live history. Recorded latency includes old observations.
 
 ## Gate reliability
 

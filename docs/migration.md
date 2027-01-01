@@ -90,9 +90,21 @@ Native checks also include contains-none, not-regex, ends-with, JSON schema, cos
 |---|---|
 | openai | OPENAI_API_KEY, Responses API |
 | openrouter | OPENROUTER_API_KEY, Responses API |
-| ollama | Local [Ollama](https://docs.ollama.com/api/openai-compatibility) on 127.0.0.1 port 11434 with the requested model installed |
+| ollama | For a local Ollama server use the chat configuration below. The default live transport blocks private addresses. |
 | gemini | GEMINI_API_KEY, [Gemini chat compatibility](https://ai.google.dev/gemini-api/docs/openai) |
 | anthropic | ANTHROPIC_API_KEY, [Claude chat compatibility](https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk) |
 | chat | BLOODTEST_CHAT_URL ending in /chat/completions and optional BLOODTEST_CHAT_KEY. Use HTTPS outside loopback. The suite cannot supply the URL. |
 
-Chat targets use one user message and require a completed text response. No streaming, tools or embedding calls on those adapters. They are covered by HTTP stubs. Use synthetic data and test credentials only. The individual record and import commands retain the original Responses format.
+Chat targets use one user message and require a completed text response. No streaming, tools or embedding calls on those adapters. They are covered by HTTP stubs and a loopback chat benchmark. Use synthetic data and test credentials only. The individual record and import commands retain the original Responses format.
+
+### Explicit local chat transport
+
+For a trusted local OpenAI-compatible test server with a `chat` model, set both environment variables below in a dedicated shell. Use synthetic prompts. Unset `BLOODTEST_CHAT_KEY` unless the server requires its own test credential.
+
+```sh
+export BLOODTEST_LOOPBACK_ONLY=1
+export BLOODTEST_CHAT_URL=http://127.0.0.1:11434/v1/chat/completions
+bloodtest eval local.yaml --live --out private
+```
+
+Only `eval` and `bench` can use this transport for live calls. Mixed providers, alternate paths, hostnames and non-loopback addresses are rejected. The URL is supplied by the operator. An endpoint fingerprint separates cached answers across ports. Use a fresh directory after replacing a model under the same name or changing accounts.

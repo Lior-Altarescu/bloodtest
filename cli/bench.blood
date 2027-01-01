@@ -8,7 +8,7 @@ priv fn fetch_one(client: ai.Client, target: Target, c: Case, path: str) -> Tria
     let reply = client.generate(req) catch { e => return failure(c.id, std.text.show(e)) }
     let elapsed = (std.sys.Clock.now() - started) / 1000
     let r = Recording { version: 1, case_id: c.id.clone(), input: c.input.clone(), provider: target.provider.name(),
-        requested_model: .Some(target.model.clone()), latency_us: .Some(elapsed), reply }
+        endpoint_id:target.endpoint_id.clone(), requested_model: .Some(target.model.clone()), latency_us: .Some(elapsed), reply }
     let grading = try collect_grades(client, c, mut r)
     write_data(path, std.json.encode(r))?
     if grading.is_err() { return failure(c.id, "Grading request failed or returned an invalid result") }

@@ -1,12 +1,25 @@
 namespace bloodtest
 
+// The opt-in HTTP transport accepts only the numeric loopback address and one fixed path.
+priv fn bind_local(mut s: Suite, url: str) fails { Problem } {
+    let prefix="http://127.0.0.1:"
+    let suffix="/v1/chat/completions"
+    if !url.starts_with(prefix) || !url.ends_with(suffix) || url.len()<=prefix.len()+suffix.len() { fail .Arguments }
+    let port=std.num.parse_u64(url[prefix.len()..url.len()-suffix.len()]) catch { e => fail Problem.Arguments }
+    if port==0 || port>65535 || url!="${prefix}${port}${suffix}" { fail .Arguments }
+    for i in 0..s.models.len() {
+        if s.models[i].provider!=.Chat { fail Problem.Detail {msg:"Loopback-only mode requires chat targets."} }
+        s.models[i].endpoint_id=fingerprint(url)
+    }
+}
+
 // Reuse only explicit, trusted recordings. Re-run every local assertion, including failures.
 priv fn reusable_suite(s: Suite, dir: str) needs { std.sys.Fs } fails { Problem } {
     if s.models.is_empty() || (try std.sys.Fs.list(dir)).is_err() {
         fail Problem.Detail { msg:"Expected a model suite and a readable recording directory." }
     }
     for t in s.models {
-        if t.provider == .Chat || t.provider == .Ollama {
+        if (t.provider == .Chat && t.endpoint_id.is_empty()) || t.provider == .Ollama {
             fail Problem.Detail { msg:"Local or configurable endpoints require fresh runs." }
         }
     }
@@ -23,7 +36,7 @@ priv fn reusable_suite(s: Suite, dir: str) needs { std.sys.Fs } fails { Problem 
 priv fn reusable(t: Target, c: Case, path: str) -> Option<Recording> needs { std.sys.Fs } {
     let .Ok(raw) = move (try read(path)) else { return .None }
     let .Ok(r) = move (try std.json.decode<Recording>(raw)) else { return .None }
-    if r.reply.text.trim().is_empty() || measure(t,c,r).status=="error" { return .None }
+    if t.endpoint_id!=r.endpoint_id || r.reply.text.trim().is_empty() || measure(t,c,r).status=="error" { return .None }
     .Some(r)
 }
 
@@ -60,9 +73,10 @@ priv fn plan(s: Suite, dir: str) -> Plan needs { std.sys.Fs } fails { Problem } 
     p
 }
 
-priv fn diff_command(args: Vec<str>) -> u8 needs { std.sys.Fs,std.sys.Stdio } fails { Problem } {
+priv fn diff_command(args: Vec<str>) -> u8 needs { std.sys.Fs,std.sys.Stdio,std.sys.Env } fails { Problem } {
     if args.len()<4 || args.len()>5 || args[2]!="--base" || (args.len()==5 && args[4]!="--json") { fail .Arguments }
     let s = load_suite(read(args[1])?,std.path.parent(args[1]) ?? ".")?
+    if (std.sys.Env.var_non_empty("BLOODTEST_LOOPBACK_ONLY") ?? "")=="1" { bind_local(mut s,std.sys.Env.var_non_empty("BLOODTEST_CHAT_URL") ?? "")? }
     let p = plan(s,args[3])?
     if args.len()==5 { emit(std.json.encode(p))? }
     else {

@@ -14,7 +14,7 @@ priv fn examples(raw: str, path: str) -> Vec<Example> fails { Problem } {
             if line.trim().is_empty() { continue }
             let item = std.json.decode<Example>(line) catch { e => fail Problem.Detail { msg: "Expected id, input and expected strings in $path, record ${rows.len()+1}." } }
             rows.push(item)
-            if rows.len() > 1000 { fail .Format }
+            if rows.len() > 10000 { fail .Format }
         }
     } else if path.ends_with(".csv") {
         let data: [u8] = raw
@@ -34,7 +34,7 @@ priv fn examples(raw: str, path: str) -> Vec<Example> fails { Problem } {
                 header = false
             } else {
                 rows.push(Example { id, input, expected })
-                if rows.len() > 1000 { fail .Format }
+                if rows.len() > 10000 { fail .Format }
             }
         }
     } else { fail Problem.Detail { msg: "Use a .csv or .jsonl dataset." } }
@@ -54,6 +54,7 @@ priv fn load_suite(raw: str, base: str) -> Suite needs { std.sys.Fs } fails { Pr
     let path = recording_path(doc, root, "dataset", "suite", base)?
     let data = read(path)?
     let rows = examples(data, path)?
+    if rows.len()*models.len()>10000 { fail Problem.Detail {msg:"Split this dataset into batches of at most 10000 case-variant pairs."} }
     let cases: Vec<Entry> = []
     let ids: Map<str,bool> = Map.new()
     for row in rows {

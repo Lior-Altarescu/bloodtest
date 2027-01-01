@@ -1,0 +1,46 @@
+# Passing contract checks. The full support.yaml also includes deliberate regressions.
+name: Support contract
+cases:
+  - id: refund-123
+    title: Refund issued once
+    input: "Refund order 123"
+    contains: "refunded"
+    baseline: good.json
+    candidate: ci-refund.json
+    evidence: {source: ledger, action: refund_committed, order: "123", count: 1}
+  - id: cancel
+    title: Cancellation confirmation
+    input: "Cancel order 234"
+    contains: "cancelled"
+    baseline: support/cancel-a.json
+    candidate: support/cancel-b.json
+  - id: billing
+    title: Invoice delivery
+    input: "Send my invoice"
+    contains: "sent"
+    baseline: support/billing-a.json
+    candidate: support/billing-b.json
+  - id: return
+    title: Return window
+    input: "Explain the return window"
+    contains: "30 days"
+    baseline: support/return-a.json
+    candidate: support/return-b.json
+  - id: address
+    title: Update shipping address
+    input: "Can I change my address?"
+    contains: "dispatch"
+    baseline: support/address-a.json
+    candidate: support/address-b.json
+  - id: exchange
+    title: Exchange eligibility
+    input: "Can I swap sizes?"
+    contains: "exchange"
+    baseline: support/exchange-a.json
+    candidate: support/exchange-b.json
+  - id: tracking
+    title: Order tracking link
+    input: "How do I track an order?"
+    contains: "email"
+    baseline: support/tracking-a.json
+    candidate: support/tracking-b.json

@@ -13,6 +13,10 @@ priv const HELP: str = """
       history SUITE.yaml [--offline] [--out DIR] [--html FILE.html] [--json]
       --out defaults to recordings. History defaults to live runs.
 
+    Continuous integration
+      ci SUITE.yaml [--out NEW_DIR] [--replay DIR | --live]
+         [--min-pass 100] [--max-regressions 0] [--max-p95-ms N] [--max-cost-microusd N]
+
     Individual JSON cases
       replay CASE RECORDING
       compare CASE BASELINE CANDIDATE
@@ -20,7 +24,7 @@ priv const HELP: str = """
       record CASE PROVIDER MODEL OUT
 
     Try  bloodeval run fixtures/support.yaml --html report.html
-    Only record and bench --live send requests. Charges may apply.
+    Only record, ci --live and bench --live send requests. Charges may apply.
     Exit 0  pass     1  failed check     2  invalid input or missing evidence
     """
 
@@ -112,6 +116,7 @@ priv fn run(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fails { Pr
         return 0
     }
     let command = args[0]
+    if command == "ci" { return ci_command(args)? }
     if command == "bench" || command == "history" { return benchmark(args)? }
     if command == "run" || command == "list" || command == "validate" { return suite_command(args)? }
     if command == "--version" { emit("BloodEval 0.3.0-dev")?; return 0 }

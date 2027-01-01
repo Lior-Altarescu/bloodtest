@@ -1,0 +1,116 @@
+namespace bloodeval
+
+priv fn gate_label(code: u8) -> str {
+    match code { 0 => "PASS", 1 => "FAIL", _ => "ERROR" }
+}
+
+/// Only expose bounded single-line identifiers in Markdown and JUnit.
+priv fn identifier(value: str) -> str {
+    let out: str = ""
+    let bytes: [u8] = value
+    for i in 0..bytes.len {
+        if i >= 100 { out.push("..."); break }
+        let b = bytes[i]
+        if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) ||
+            b == 32 || b == 45 || b == 46 || b == 47 || b == 40 || b == 41 || b == 95 {
+            out.push(value[i..i+1])
+        } else { out.push("_") }
+    }
+    out
+}
+
+priv fn gate_summary(g: Gate) -> str {
+    let out = "## BloodEval · ${gate_label(g.exit_code)}\n\n"
+    out.push("Minimum pass rate **${g.policy.min_pass}%** · Maximum regressions **${g.policy.max_regressions}**")
+    if g.policy.max_cost_microusd is .Some(limit) { out.push(" · Budget **$limit micro-USD**") }
+    if g.policy.max_p95_ms is .Some(limit) { out.push(" · p95 ceiling **$limit ms**") }
+    out.push("\n\n| Candidate | Passed | Regressions | Errors | p95 | Estimate | Policy |\n|---|---:|---:|---:|---:|---:|---|\n")
+    for c in g.candidates {
+        let why = if c.violations.is_empty() { "Pass" } else { std.text.join(c.violations, ", ") }
+        out.push("| `${identifier(c.name)}` | ${c.passed}/${c.total} | ${c.regressions} | ${c.errors} | ${ms(c.p95_us)} | ${dollars(c.cost_nanos)} | $why |\n")
+    }
+    for c in g.candidates {
+        if c.affected.is_empty() { continue }
+        out.push("\n**${identifier(c.name)}**\n\n")
+        for i in 0..c.affected.len() {
+            if i >= 15 { out.push("- See the report for ${c.affected.len()-15} more cases.\n"); break }
+            out.push("- `${identifier(c.affected[i])}`\n")
+        }
+    }
+    out.push("\nSee report.html for case details and gate.json for the policy verdict.\n")
+    out
+}
+
+priv fn junit(g: Gate) -> str {
+    let failures: u64 = 0
+    let errors: u64 = 0
+    let body: str = ""
+    for c in g.candidates {
+        body.push("<testcase classname='BloodEval' name='${identifier(c.name)}'>")
+        let why = std.text.join(c.violations, ", ")
+        if c.incomplete {
+            errors += 1
+            body.push("<error message='$why'/>")
+        } else if !c.violations.is_empty() {
+            failures += 1
+            body.push("<failure message='$why'/>")
+        }
+        body.push("</testcase>\n")
+    }
+    "<testsuite name='BloodEval' tests='${g.candidates.len()}' failures='$failures' errors='$errors'>\n$body</testsuite>\n"
+}
+
+priv fn gate_page(g: Gate, page: str) -> str {
+    let state = match g.exit_code { 0 => "passed", 1 => "failed", _ => "error" }
+    let banner = "<main><section class=list style='padding:18px;margin-bottom:24px'><span class='pill $state'>CI · ${gate_label(g.exit_code)}</span>"
+    banner.push(" &nbsp; Minimum pass rate ${g.policy.min_pass}% · Maximum regressions ${g.policy.max_regressions}")
+    if g.policy.max_cost_microusd is .Some(limit) { banner.push(" · Budget $limit micro-USD") }
+    if g.policy.max_p95_ms is .Some(limit) { banner.push(" · p95 ceiling $limit ms") }
+    for c in g.candidates {
+        if !c.violations.is_empty() {
+            let why = html.escape_text(std.text.join(c.violations, " · "))
+            banner.push("<p><strong>${html.escape_text(c.name)}</strong> · $why</p>")
+        }
+    }
+    banner.push("</section>")
+    page.replace("<main>", banner)
+}
+
+priv fn publish_gate(dir: str, g: Gate, data: str, page: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Problem } {
+    let md = gate_summary(g)
+    write_data(std.path.join(dir, "gate.json"), std.json.encode(g))?
+    write_data(std.path.join(dir, "results.json"), data)?
+    write_data(std.path.join(dir, "report.html"), gate_page(g, page))?
+    write_data(std.path.join(dir, "junit.xml"), junit(g))?
+    write_data(std.path.join(dir, "summary.md"), md)?
+    emit(md)?
+    g.exit_code
+}
+
+priv fn ci_command(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fails { Problem } {
+    if args.len() < 2 { fail .Arguments }
+    let opts = gate_args(args)?
+    let raw = read(args[1])?
+    let suite = parse_suite(raw, std.path.parent(args[1]) ?? ".")?
+    if suite.models.is_empty() {
+        if opts.live || !opts.replay.is_empty() || opts.policy.max_p95_ms.is_some() || opts.policy.max_cost_microusd.is_some() {
+            fail Problem.Detail { msg: "Replay directories, live calls and metric limits require a models suite." }
+        }
+    } else if !opts.live && opts.replay.is_empty() {
+        fail Problem.Detail { msg: "Provide --replay DIR for a model suite, or explicitly select --live." }
+    }
+    let clients: Vec<ai.Client> = []
+    if opts.live { clients = live_clients(suite)? }
+    std.sys.Fs.create_dir_mode(opts.dir, 448) catch { e =>
+        fail Problem.Detail { msg: "Choose a new CI output directory with --out. Existing results are never overwritten." }
+    }
+    if suite.models.is_empty() {
+        let result = evaluate(suite, "", false)?
+        return publish_gate(opts.dir, gate_pair(result, opts.policy), std.json.encode(result), render(result))?
+    }
+    let root = if opts.live { "recordings" } else { std.path.join(opts.dir, "runs") }
+    let batch = run_matrix(suite, fingerprint(raw), root, opts.replay, clients)?
+    let g = gate_models(batch, opts.policy)
+    let data = std.json.encode(batch)
+    publish_gate(opts.dir, g, data, dashboard([batch]))?
+}

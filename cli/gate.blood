@@ -1,0 +1,134 @@
+namespace bloodeval
+
+@derive(Copy, std.Json)
+priv struct Policy {
+    pub min_pass: u64 = 100
+    pub max_regressions: u64 = 0
+    pub max_p95_ms: Option<u64> = .None
+    pub max_cost_microusd: Option<u64> = .None
+}
+
+priv struct GateArgs {
+    pub policy: Policy = Policy {}
+    pub dir: str = "bloodeval-ci"
+    pub replay: str = ""
+    pub live: bool = false
+}
+
+priv fn gate_args(args: Vec<str>) -> GateArgs fails { Problem } {
+    let cfg = GateArgs {}
+    let seen: Map<str, bool> = Map.new()
+    let i: u64 = 2
+    while i < args.len() {
+        let flag = args[i]
+        i += 1
+        if seen.contains(flag) { fail Problem.Detail { msg: "Duplicate CI option $flag." } }
+        seen.insert(flag.clone(), true)
+        if flag == "--live" { cfg.live = true; continue }
+        if i >= args.len() || args[i].starts_with("--") || args[i].trim().is_empty() {
+            fail Problem.Detail { msg: "Missing value for $flag." }
+        }
+        let value = args[i]
+        i += 1
+        if flag == "--out" { cfg.dir = value.clone(); continue }
+        if flag == "--replay" { cfg.replay = value.clone(); continue }
+        let n = std.num.parse_u64(value) catch { e => fail Problem.Detail { msg: "Expected an unsigned integer for $flag." } }
+        match flag {
+            "--min-pass" => {
+                if n > 100 { fail Problem.Detail { msg: "Minimum pass percentage must be 0 to 100." } }
+                cfg.policy.min_pass = n
+            }
+            "--max-regressions" => cfg.policy.max_regressions = n
+            "--max-p95-ms" => cfg.policy.max_p95_ms = .Some(n)
+            "--max-cost-microusd" => cfg.policy.max_cost_microusd = .Some(n)
+            _ => fail Problem.Detail { msg: "Unknown CI option $flag." }
+        }
+    }
+    if cfg.live && !cfg.replay.is_empty() { fail .Arguments }
+    cfg
+}
+
+@derive(std.Json)
+priv struct Candidate {
+    pub name: str
+    pub passed: u64
+    pub total: u64
+    pub regressions: u64
+    pub errors: u64
+    pub cost_nanos: Option<u64> = .None
+    pub p95_us: Option<u64> = .None
+    pub affected: Vec<str> = []
+    pub violations: Vec<str> = []
+    pub incomplete: bool = false
+}
+
+@derive(std.Json)
+priv struct Gate {
+    pub policy: Policy
+    pub candidates: Vec<Candidate> = []
+    pub exit_code: u8 = 0
+}
+
+priv fn check_candidate(mut g: Gate, move c: Candidate) {
+    let p = g.policy
+    if c.total == 0 || c.errors > 0 {
+        c.incomplete = true
+        c.violations.push("Incomplete evaluation")
+    }
+    if c.passed * 100 < c.total * p.min_pass { c.violations.push("Pass rate below ${p.min_pass}%") }
+    if c.regressions > p.max_regressions { c.violations.push("More than ${p.max_regressions} regressions") }
+    if p.max_p95_ms is .Some(limit) {
+        if c.p95_us is .Some(us) {
+            if us > 0 && (us-1) / 1000 >= limit { c.violations.push("p95 above $limit ms") }
+        } else {
+            c.incomplete = true
+            c.violations.push("Missing latency samples")
+        }
+    }
+    if p.max_cost_microusd is .Some(limit) {
+        if c.cost_nanos is .Some(cost) {
+            if cost > 0 && (cost-1) / 1000 >= limit { c.violations.push("Estimate above $limit micro-USD") }
+        } else {
+            c.incomplete = true
+            c.violations.push("Missing prices or token usage")
+        }
+    }
+    if c.incomplete { g.exit_code = 2 }
+    else if !c.violations.is_empty() && g.exit_code == 0 { g.exit_code = 1 }
+    g.candidates.push(c)
+}
+
+priv fn gate_pair(r: Report, p: Policy) -> Gate {
+    let g = Gate { policy: p }
+    let c = Candidate { name: "Candidate", passed: r.candidate_passed, total: r.total,
+        regressions: r.regressions, errors: r.errors }
+    for row in r.rows {
+        if row.status == "regression" || row.status == "failed" || row.status == "error" {
+            c.affected.push("${row.id} (${row.status})")
+        }
+    }
+    check_candidate(mut g, move c)
+    g
+}
+
+priv fn gate_models(b: Batch, p: Policy) -> Gate {
+    let g = Gate { policy: p }
+    for i in 1..b.models.len() {
+        let m = b.models[i]
+        let c = Candidate { name: "${m.provider} / ${m.model}", passed: m.passed, total: m.trials.len(),
+            regressions: m.regressions, errors: m.errors + b.models[0].errors,
+            cost_nanos: m.cost_nanos, p95_us: m.p95_us }
+        for j in 0..m.trials.len() {
+            let item = m.trials[j]
+            let prior = b.models[0].trials[j]
+            if item.latency_us.is_none() { c.p95_us = .None }
+            if prior.status == "error" || item.status == "error" { c.affected.push("${item.id} (error)") }
+            else if item.status == "fail" {
+                let why = if prior.status == "pass" { "regression" } else { "failed" }
+                c.affected.push("${item.id} ($why)")
+            }
+        }
+        check_candidate(mut g, move c)
+    }
+    g
+}

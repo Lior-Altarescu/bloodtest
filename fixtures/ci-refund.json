@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "case_id": "refund-123",
+  "input": "Refund order 123",
+  "provider": "openai",
+  "reply": {
+    "model": "support-v3",
+    "text": "Order 123 was refunded."
+  },
+  "ledger": {
+    "source": "ledger",
+    "events": [
+      {
+        "event_id": "r3",
+        "action": "refund_committed",
+        "order": "123"
+      }
+    ]
+  }
+}

@@ -1,0 +1,49 @@
+namespace bloodeval
+
+test "gate checks exact pass ratios and regressions independently" {
+    let g = Gate { policy: Policy { min_pass: 67, max_regressions: 1 } }
+    check_candidate(mut g, Candidate { name: "a", passed: 2, total: 3, regressions: 1, errors: 0 })
+    assert g.exit_code == 1 && g.candidates[0].violations.len() == 1
+    let allowed = Gate { policy: Policy { min_pass: 66, max_regressions: 1 } }
+    check_candidate(mut allowed, Candidate { name: "b", passed: 2, total: 3, regressions: 1, errors: 0 })
+    assert allowed.exit_code == 0
+    check_candidate(mut allowed, Candidate { name: "c", passed: 8, total: 10, regressions: 2, errors: 0 })
+    assert allowed.exit_code == 1
+    check_candidate(mut allowed, Candidate { name: "d", passed: 9, total: 10, regressions: 0, errors: 1 })
+    assert allowed.exit_code == 2
+}
+
+test "budget and latency equality pass, one unit over fails and missing metrics are errors" {
+    let g = Gate { policy: Policy { max_cost_microusd: .Some(5), max_p95_ms: .Some(10) } }
+    let c = Candidate { name: "model", passed: 2, total: 2, errors: 0, regressions: 0,
+        cost_nanos: .Some(5000), p95_us: .Some(10000) }
+    check_candidate(mut g, c.clone())
+    assert g.exit_code == 0
+    c.cost_nanos = .Some(5001)
+    c.p95_us = .Some(10001)
+    check_candidate(mut g, c.clone())
+    assert g.exit_code == 1 && g.candidates[1].violations.len() == 2
+    c.cost_nanos = .None
+    c.p95_us = .None
+    check_candidate(mut g, move c)
+    assert g.exit_code == 2 && g.candidates[2].incomplete
+}
+
+test "CI input options never enable live calls implicitly" {
+    assert !needs_network(["ci", "suite.yaml", "--replay", "fixtures"])
+    assert needs_network(["ci", "suite.yaml", "--live"])
+    assert (try gate_args(["ci", "s", "--live", "--replay", "a"])).is_err()
+    assert (try gate_args(["ci", "s", "--min-pass", "101"])).is_err()
+    assert (try gate_args(["ci", "s", "--min-pass", "10", "--min-pass", "0"])).is_err()
+    assert (try gate_args(["ci", "s", "--max-regressions", "-1"])).is_err()
+}
+
+test "summary and JUnit contain safe text and case names" {
+    let g = Gate { policy: Policy {} }
+    check_candidate(mut g, Candidate { name: "a'&<tag>🌍", passed: 0, total: 1, errors: 0, regressions: 1,
+        affected: ["unsafe\n::error::injected"] })
+    assert !junit(g).contains("<tag>")
+    assert junit(g).contains("failures='1'")
+    assert !gate_summary(g).contains("::error::")
+    assert gate_summary(g).contains("FAIL")
+}

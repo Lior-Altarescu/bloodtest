@@ -3,7 +3,7 @@ namespace bloodeval
 priv fn needs_network(args: Vec<str>) -> bool {
     if args.is_empty() { return false }
     if args[0] == "record" { return true }
-    if args[0] == "bench" {
+    if args[0] == "bench" || args[0] == "ci" {
         for word in args { if word == "--live" { return true } }
     }
     false
@@ -58,18 +58,7 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
     if !history {
         let clients: Vec<ai.Client> = []
         if online {
-            for item in s.cases {
-                if item.spec.evidence.is_some() {
-                    fail Problem.Detail { msg: "Text generation cannot verify ledger actions. Use --replay with independent evidence." }
-                }
-            }
-            for t in s.models {
-                let client = ai.Client.from_env(t.provider) catch { e =>
-                    fail Problem.Detail { msg: "Missing ${t.provider.name()} API key. No requests sent." }
-                }
-                clients.push(client)
-            }
-            std.sys.Stdio.eprintln("Sending ${s.cases.len() * s.models.len()} requests. Saving private inputs and answers under $root.")
+            clients = live_clients(s)?
         }
         let batch = run_matrix(s, hash, root, source, clients)?
         selected = batch.run_id.clone()
@@ -95,4 +84,21 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
         if history { for b in runs { emit(board(b))? } } else { emit(board(latest))? }
     }
     code
+}
+
+priv fn live_clients(s: Suite) -> Vec<ai.Client> needs { std.sys.Env, std.sys.Stdio } fails { Problem } {
+    let clients: Vec<ai.Client> = []
+    for item in s.cases {
+        if item.spec.evidence.is_some() {
+            fail Problem.Detail { msg: "Text generation cannot verify ledger actions. Use --replay with independent evidence." }
+        }
+    }
+    for t in s.models {
+        let client = ai.Client.from_env(t.provider) catch { e =>
+            fail Problem.Detail { msg: "Missing ${t.provider.name()} API key. No requests sent." }
+        }
+        clients.push(client)
+    }
+    std.sys.Stdio.eprintln("Sending ${s.cases.len() * s.models.len()} requests. Saving private inputs and answers.")
+    clients
 }

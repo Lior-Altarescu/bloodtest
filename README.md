@@ -28,6 +28,58 @@ The comparison intentionally exits **1**. All examples use synthetic fixtures. P
 
 The single-case CLI writes JSON scores to stdout and errors to stderr. Exit **0** means the candidate passed, **1** means it failed, and **2** means the case could not be evaluated. A regression is specifically a passing baseline followed by a failing candidate. An already failing candidate still fails CI.
 
+## Gate a pull request
+
+The [BloodEval workflow](.github/workflows/bloodeval.yml) runs **AI regression gate** on every pull request and push to main. It evaluates [seven offline contracts](fixtures/ci.yaml), including a refund backed by one ledger event. This checks committed fixtures. To catch changes to your own agent, generate fresh candidate recordings in an earlier CI step or commit updated snapshots with the change. Review baseline changes separately.
+
+The [reusable GitHub Action](action.yml) builds the CLI on Ubuntu x86-64. It uses no provider credentials. The first build downloads the checksum-pinned Blood toolchain and fetches locked packages. Scoring, policies and report generation are implemented in Blood.
+
+```yaml
+name: AI quality
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  evaluate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./
+        with:
+          suite: fixtures/ci.yaml
+          min-pass: '100'
+          max-regressions: '0'
+```
+
+In another repository replace `./` with `Lior-Altarescu/bloodeval@<full-commit-sha>` and set the suite path relative to that repository. The repository hosting this action is private. Cross-repository use requires Actions access for the consuming repository. Set a distinct `artifact-name` for each action invocation. The check reports status. Making it mandatory for merging requires a separate branch rule.
+
+### Policies and results
+
+Each candidate is checked independently. The default minimum is 100% and zero regressions. A regression is a case that passed the baseline and failed the candidate. Improvements never cancel regressions. Set both thresholds explicitly if allowing known failures. The pass rate is compared exactly before rounding. Errors on either side always fail the check.
+
+For a multi-model suite, supply `replay` with the saved recording directory. Optional limits are inclusive. `max-p95-ms` checks the 95th percentile in milliseconds. `max-cost-microusd` limits **estimated total cost per candidate** in millionths of a US dollar. For example, 10000 means USD 0.01. These are post-run checks, not spending controls. Missing samples or prices fail a requested limit as an evaluation error. Replay uses the recordings provided, not a previous GitHub run.
+
+The job summary shows totals, violations and affected case IDs. The action uploads **gate.json**, **results.json**, **report.html**, **summary.md** and **junit.xml** before enforcing the verdict. Artifacts expire after 14 days. JUnit has one test per candidate policy. Raw recordings, prompts and answers are excluded. Names, IDs, token counts and metrics remain visible. Invalid arguments, malformed suites or build failures can stop the job before reports are created. Action outputs are `exit-code` and `artifact-url`.
+
+### Run the same gate locally or in other CI systems
+
+```sh
+# Passing contracts
+./bloodeval ci fixtures/ci.yaml --out results
+
+# Two intentional regressions, exits 1
+./bloodeval ci fixtures/support.yaml --out failing-results
+
+# Synthetic model replay with latency and cost checks
+./bloodeval ci fixtures/models.yaml --replay fixtures/round3 \
+  --min-pass 50 --max-regressions 2 --max-p95-ms 1000 \
+  --max-cost-microusd 300 --out model-results
+```
+
+The CLI uses a fresh output directory, defaulting to `bloodeval-ci`. Exit 0 passes, 1 violates policy, and 2 means the evaluation was incomplete or invalid. Live CLI execution with `ci SUITE --live` is for trusted environments only. It can incur charges and uses experimental TLS. It writes private captures beneath `recordings/`. The GitHub Action deliberately supports offline input only. Do not give untrusted pull requests provider keys.
+
 ## Benchmark models and track regressions
 
 Try the [demo](fixtures/models.yaml) first. It uses three fictional models, synthetic timings and illustrative rates. No credentials are needed. Each benchmark below exits 1 because at least one candidate fails a check. The history command succeeds after reading those results.
@@ -121,7 +173,7 @@ Each [case](fixtures/refund.json) has an ID, exact input, case-sensitive substri
 
 ## Optional live recording
 
-Alongside `bench --live`, `record` uses a live HTTP client. It sends one text request with a 512 output-token limit and storage disabled. Choose a model your account can access. These commands can incur charges. Configure only the matching environment variable through your secret manager.
+Alongside `bench --live` and `ci --live`, `record` uses a live HTTP client. It sends one text request with a 512 output-token limit and storage disabled. Choose a model your account can access. These commands can incur charges. Configure only the matching environment variable through your secret manager.
 
 | Provider | Environment variable | API |
 |---|---|---|

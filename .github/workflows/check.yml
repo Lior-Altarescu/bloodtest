@@ -7,7 +7,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Install verified Blood 0.0.28
@@ -64,3 +64,20 @@ jobs:
           check_exit 0 history fixtures/models.yaml --offline --out "$d" --html /tmp/trends.html
           test -s /tmp/trends.html
           check_exit 2 history fixtures/models.yaml --out "$d"
+      - name: Exercise CI policies and outputs
+        run: |
+          set -eu
+          d=$(mktemp -d)
+          check_exit() { want=$1; shift; actual=0; /tmp/be "$@" || actual=$?; echo "exit $actual expected $want"; test "$actual" -eq "$want"; }
+          check_exit 0 ci fixtures/ci.yaml --out "$d/pass"
+          check_exit 1 ci fixtures/support.yaml --out "$d/fail"
+          check_exit 0 ci fixtures/support.yaml --out "$d/allowed" --min-pass 75 --max-regressions 2
+          check_exit 1 ci fixtures/models.yaml --replay fixtures/round3 --out "$d/models" --min-pass 50 --max-regressions 2 --max-p95-ms 900 --max-cost-microusd 247
+          check_exit 2 ci fixtures/models.yaml --replay "$d/missing" --out "$d/error"
+          check_exit 2 ci fixtures/ci.yaml --out "$d/pass"
+          for r in pass fail models allowed error; do
+            for f in gate.json results.json report.html summary.md junit.xml; do test -s "$d/$r/$f"; done
+          done
+          grep -q 'CI · FAIL' "$d/models/report.html"
+          grep -q 'CI · PASS' "$d/allowed/report.html"
+          grep -q 'CI · ERROR' "$d/error/report.html"

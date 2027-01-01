@@ -1,0 +1,102 @@
+name: BloodEval
+description: Gate a pull request on recorded AI responses, evidence, cost and latency.
+inputs:
+  suite:
+    description: YAML suite relative to the checkout
+    required: true
+  replay:
+    description: Recording directory for a multi-model suite
+    default: ''
+  min-pass:
+    description: Minimum passing percentage for each candidate
+    default: '100'
+  max-regressions:
+    description: Maximum transitions from pass to fail per candidate
+    default: '0'
+  max-p95-ms:
+    description: Optional p95 ceiling for model suites
+    default: ''
+  max-cost-microusd:
+    description: Optional maximum total estimated cost per candidate in millionths of a dollar
+    default: ''
+  artifact-name:
+    description: Unique report artifact name for this run
+    default: bloodeval
+outputs:
+  exit-code:
+    description: '0 passed, 1 policy violation, 2 evaluation error'
+    value: ${{ steps.evaluate.outputs.code }}
+  artifact-url:
+    description: Downloadable reports
+    value: ${{ steps.upload.outputs.artifact-url }}
+runs:
+  using: composite
+  steps:
+    - name: Build the pinned BloodEval CLI
+      shell: bash
+      id: build
+      run: |
+        set -euo pipefail
+        work=$(mktemp -d "$RUNNER_TEMP/bloodeval.XXXXXXXX")
+        cd "$work"
+        curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz -o sdk.tgz
+        echo "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  sdk.tgz" | sha256sum --check -
+        mkdir sdk
+        tar -xzf sdk.tgz -C sdk
+        export PATH="$work/sdk:/usr/lib/llvm-18/bin:$PATH"
+        cd "$GITHUB_ACTION_PATH"
+        blood pkg fetch
+        blood build bloodeval.main -o "$work/be"
+        echo "work=$work" >> "$GITHUB_OUTPUT"
+    - name: Evaluate recorded responses
+      id: evaluate
+      shell: bash
+      env:
+        WORK: ${{ steps.build.outputs.work }}
+        SUITE: ${{ inputs.suite }}
+        REPLAY: ${{ inputs.replay }}
+        MIN_PASS: ${{ inputs.min-pass }}
+        MAX_REG: ${{ inputs.max-regressions }}
+        MAX_P95: ${{ inputs.max-p95-ms }}
+        MAX_COST: ${{ inputs.max-cost-microusd }}
+      run: |
+        set -euo pipefail
+        unset OPENAI_API_KEY OPENROUTER_API_KEY
+        cd "$GITHUB_WORKSPACE"
+        args=(ci "$SUITE" --out "$WORK/reports" --min-pass "$MIN_PASS" --max-regressions "$MAX_REG")
+        if [[ -n "$REPLAY" ]]; then args+=(--replay "$REPLAY"); fi
+        if [[ -n "$MAX_P95" ]]; then args+=(--max-p95-ms "$MAX_P95"); fi
+        if [[ -n "$MAX_COST" ]]; then args+=(--max-cost-microusd "$MAX_COST"); fi
+        code=0
+        "$WORK/be" "${args[@]}" || code=$?
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+        if [[ -s "$WORK/reports/summary.md" ]]; then
+          cat "$WORK/reports/summary.md" >> "$GITHUB_STEP_SUMMARY"
+        else
+          echo '## BloodEval could not produce a report. Check the evaluation logs.' >> "$GITHUB_STEP_SUMMARY"
+          exit 2
+        fi
+    - name: Upload only the five report files
+      id: upload
+      if: steps.evaluate.outcome == 'success'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: ${{ inputs.artifact-name }}-${{ github.run_attempt }}
+        retention-days: 14
+        if-no-files-found: error
+        path: |
+          ${{ steps.build.outputs.work }}/reports/gate.json
+          ${{ steps.build.outputs.work }}/reports/results.json
+          ${{ steps.build.outputs.work }}/reports/report.html
+          ${{ steps.build.outputs.work }}/reports/summary.md
+          ${{ steps.build.outputs.work }}/reports/junit.xml
+    - name: Enforce evaluation policy
+      shell: bash
+      env:
+        CODE: ${{ steps.evaluate.outputs.code }}
+      run: |
+        case "$CODE" in
+          0) echo "BloodEval passed." ;;
+          1) echo "::error::BloodEval policy failed. Inspect the job summary and reports."; exit 1 ;;
+          *) echo "::error::BloodEval could not verify all required evidence and metrics."; exit 2 ;;
+        esac

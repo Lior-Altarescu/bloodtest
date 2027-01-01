@@ -1,0 +1,128 @@
+namespace ai
+
+/// The provider fixes both the destination and the environment variable.
+@derive(Copy, Eq)
+pub enum Provider { OpenAI, OpenRouter }
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    MissingKey, InvalidRequest, Transport, Http { status: u16 },
+    InvalidResponse, Incomplete, Refused, Cancelled, TooLarge
+}
+
+pub struct Client {
+    priv provider: Provider
+    priv key: std.Redacted<str>
+}
+
+@derive(std.Json)
+pub struct Request {
+    pub model: str
+    pub input: str
+    pub max_output_tokens: u64 = 512
+}
+
+@derive(std.Json, Copy, Eq, Show)
+pub struct Usage {
+    pub input_tokens: u64
+    pub output_tokens: u64
+    pub total_tokens: u64
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Reply {
+    pub model: str
+    pub text: str
+    pub usage: Option<Usage> = .None
+}
+
+pub fn Provider.name(p: Provider) -> str {
+    match p { .OpenAI => "openai", .OpenRouter => "openrouter" }
+}
+
+pub fn Client.new(provider: Provider, move key: str) -> Client fails { Error } {
+    if key.trim().is_empty() { fail .MissingKey }
+    Client { provider, key: std.Redacted.new(move key) }
+}
+
+pub fn Client.from_env(p: Provider) -> Client needs { std.sys.Env } fails { Error } {
+    let name = match p { .OpenAI => "OPENAI_API_KEY", .OpenRouter => "OPENROUTER_API_KEY" }
+    Client.new(p, std.sys.Env.var_non_empty(name) ?? "")?
+}
+
+@derive(std.Json)
+priv struct Payload {
+    pub model: str
+    pub input: str
+    pub max_output_tokens: u64
+    pub stream: bool
+    pub store: bool
+}
+
+priv fn prepare(c: Client, r: Request, streaming: bool) -> http.ClientRequest fails { Error } {
+    if r.model.trim().is_empty() || r.input.is_empty() || r.max_output_tokens == 0 { fail .InvalidRequest }
+    let url = match c.provider {
+        .OpenAI => "https://api.openai.com/v1/responses"
+        .OpenRouter => "https://openrouter.ai/api/v1/responses"
+    }
+    let payload = Payload { model: r.model.clone(), input: r.input.clone(),
+        max_output_tokens: r.max_output_tokens, stream: streaming, store: false }
+    let req = http.ClientRequest.post(url).with_json_body(std.json.encode(payload))
+        .with_timeout(http.ClientTimeout { total_ms: 120_000, idle_ms: 60_000 })
+        .with_max_response_bytes(8_388_608)
+    req.with_bearer(c.key.expose()) catch { e => fail Error.InvalidRequest }
+}
+
+priv fn field(v: std.json.Value, name: str) -> str fails { Error } {
+    if v.get_view(name) is .Some(value) {
+        if value.as_str() is .Some(s) { return s }
+    }
+    fail .InvalidResponse
+}
+
+priv fn decode(root: std.json.Value) -> Reply fails { Error } {
+    if field(root, "status")? != "completed" { fail .Incomplete }
+    let model = field(root, "model")?
+    let .Some(output) = root.get_view("output") else { fail .InvalidResponse }
+    if !output.is_array() || model.is_empty() { fail .InvalidResponse }
+    let text: str = ""
+    let found = false
+    for i in 0..output.len() {
+        let .Some(item) = output.at_view(i) else { fail .InvalidResponse }
+        if field(item, "type")? != "message" { continue }
+        let .Some(parts) = item.get_view("content") else { fail .InvalidResponse }
+        if !parts.is_array() { fail .InvalidResponse }
+        for j in 0..parts.len() {
+            let .Some(part) = parts.at_view(j) else { fail .InvalidResponse }
+            let kind = field(part, "type")?
+            if kind == "refusal" { fail .Refused }
+            if kind == "output_text" {
+                text.push(field(part, "text")?)
+                found = true
+            }
+        }
+    }
+    if !found { fail .InvalidResponse }
+    let usage: Option<Usage> = .None
+    if root.get_view("usage") is .Some(u) {
+        if !u.is_null() {
+            let counts = std.json.decode<Usage>(u.encode()) catch { e => fail Error.InvalidResponse }
+            usage = .Some(counts)
+        }
+    }
+    Reply { model, text, usage }
+}
+
+/// Import a saved Responses API response without credentials or a network request.
+pub fn parse(raw: str) -> Reply fails { Error } {
+    let root = std.json.Value.parse(raw) catch { e => fail Error.InvalidResponse }
+    decode(root)?
+}
+
+pub fn Client.generate(c: Client, request: Request) -> Reply needs { http.Client } fails { Error } {
+    let req = prepare(c, request, false)?
+    let res = http.Client.execute(req) catch { e => fail Error.Transport }
+    if !res.is_ok() { fail Error.Http { status: res.status } }
+    let raw = res.text() catch { e => fail Error.InvalidResponse }
+    parse(raw)?
+}

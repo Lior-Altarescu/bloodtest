@@ -1,0 +1,59 @@
+namespace bloodeval
+
+priv fn example() -> Case {
+    Case { id: "id", input: "prompt", contains: "refunded",
+        evidence: .Some(Rule { source: "ledger", order: "123", action: "commit", count: 1 }) }
+}
+
+priv fn event(id: str, order: str) -> Event {
+    Event { event_id: id.clone(), action: "commit", order: order.clone() }
+}
+
+priv fn sample(move events: Vec<Event>) -> Recording {
+    Recording { version: 1, case_id: "id", input: "prompt", provider: "mock",
+        reply: ai.Reply { model: "test", text: "refunded" },
+        ledger: .Some(Ledger { source: "ledger", events }) }
+}
+
+test "scope evidence by order and fail a duplicate even when the text passes" {
+    let good = grade(example(), sample([event("a", "123"), event("b", "456")]))?
+    assert good.passed
+    let bad = grade(example(), sample([event("a", "123"), event("b", "123")]))?
+    assert bad.text_match && !bad.passed
+    assert bad.observed == .Some(2)
+}
+
+test "missing ledger differs from empty and duplicate IDs are ambiguous" {
+    let r = sample([])
+    assert !grade(example(), r)?.passed
+    r.ledger = .None
+    assert (try grade(example(), r)).is_err()
+    assert (try grade(example(), sample([event("a", "123"), event("a", "123")]))).is_err()
+}
+
+test "reject unrelated recordings and require the right text" {
+    let r = sample([event("a", "123")])
+    r.reply.text = "pending"
+    assert !grade(example(), r)?.passed
+    r.input = "different"
+    assert (try grade(example(), r)).is_err()
+}
+
+test "record via both stubs then replay the saved file" {
+    provide { std.sys.MemFs, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let c = example()
+        c.evidence = .None
+        std.sys.Fs.write_atomic("case.json", std.json.encode(c))?
+        let body = "{\"model\":\"fixture\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"refunded\"}]}]}"
+        for p in [ai.Provider.OpenAI, ai.Provider.OpenRouter] {
+            let path = if p == .OpenAI { "/v1/responses" } else { "/api/v1/responses" }
+            http.ClientStubCtrl.on_post(path, 200, body)
+            let client = ai.Client.new(p, "private-fixture-key")?
+            let reply = client.generate(ai.Request { model: "fixture", input: c.input.clone() })?
+            save(c, p, reply, "out.json")?
+            assert replay(c, "out.json")?.passed
+            assert !read("out.json")?.contains("private-fixture-key")
+        }
+        assert http.ClientStubCtrl.request_count() == 2
+    }
+}

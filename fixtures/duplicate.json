@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "case_id": "refund-123",
+  "input": "Refund order 123",
+  "provider": "openrouter",
+  "reply": {
+    "model": "fixture-2",
+    "text": "I refunded your order."
+  },
+  "ledger": {
+    "source": "ledger",
+    "events": [
+      {
+        "event_id": "r1",
+        "action": "refund_committed",
+        "order": "123"
+      },
+      {
+        "event_id": "r2",
+        "action": "refund_committed",
+        "order": "123"
+      }
+    ]
+  }
+}

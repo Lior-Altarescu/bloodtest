@@ -1,0 +1,70 @@
+namespace ai
+
+priv fn prompt() -> Request { Request { model: "sample", input: "say \"שלום\"\n" } }
+
+priv fn answer() -> str {
+    "{\"model\":\"actual\",\"status\":\"completed\",\"output\":[{\"type\":\"reasoning\"},{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"hi\"},{\"type\":\"output_text\",\"text\":\"🌍\"}]}],\"usage\":{\"input_tokens\":3,\"output_tokens\":2,\"total_tokens\":5}}"
+}
+
+test "provider requests stay on the correct host and encode user text" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        for p in [Provider.OpenAI, Provider.OpenRouter] {
+            let path = if p == .OpenAI { "/v1/responses" } else { "/api/v1/responses" }
+            let host = if p == .OpenAI { "https://api.openai.com" } else { "https://openrouter.ai" }
+            http.ClientStubCtrl.on_post(path, 200, answer())
+            let c = Client.new(p, "offline-key")?
+            let reply = c.generate(prompt())?
+            assert reply.model == "actual"
+            assert reply.text == "hi🌍"
+            assert reply.usage == .Some(Usage { input_tokens: 3, output_tokens: 2, total_tokens: 5 })
+            let sent = http.ClientStubCtrl.requests()
+            assert sent.len() == 1
+            assert sent[0].url == "$host$path"
+            assert sent[0].headers.get("authorization") == .Some("Bearer offline-key")
+            if sent[0].body is .Json { data } {
+                let payload = std.json.decode<Payload>(data)?
+                assert !payload.stream && !payload.store
+                assert payload.input == prompt().input
+            } else { assert false }
+            http.ClientStubCtrl.clear_requests()
+        }
+    }
+}
+
+test "auth, invalid input and HTTP errors" {
+    assert (try Client.new(.OpenAI, " ")).is_err()
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let c = Client.new(.OpenAI, "test")?
+        assert (try c.generate(Request { model: "", input: "a" })).is_err()
+        assert http.ClientStubCtrl.request_count() == 0
+        http.ClientStubCtrl.on_post("/v1/responses", 429, "private details")
+        assert (try c.generate(prompt())) == .Err(Error.Http { status: 429 })
+        assert http.ClientStubCtrl.request_count() == 1
+    }
+}
+
+test "reject partial or malformed responses" {
+    assert (try parse("{}")).is_err()
+    assert (try parse("not json")).is_err()
+    assert (try parse("{\"status\":\"incomplete\"}")) == .Err(Error.Incomplete)
+}
+
+test "one byte chunks, cancellation and truncated streams close the body" {
+    let first = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"hi🌍\"}\r\n\r\n"
+    let full = first.clone()
+    full.push("data: {\"type\":\"response.completed\",\"response\":")
+    full.push(answer())
+    full.push("}\n\n")
+    provide { http.Client.Stub(http.ClientStubConfig.empty().with_chunk_size(1)) } {
+        http.ClientStubCtrl.on_post("/api/v1/responses", 200, full)
+        let c = Client.new(.OpenRouter, "test")?
+        let received: str = ""
+        let reply = c.stream(prompt()) { part => received.push(part); true }?
+        assert received == "hi🌍" && reply.text == received
+        assert (try c.stream(prompt(), { _ => false })) == .Err(Error.Cancelled)
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_post("/api/v1/responses", 200, first)
+        assert (try c.stream(prompt(), { _ => true })) == .Err(Error.Incomplete)
+        assert http.ClientStubCtrl.open_body_count() == 0
+    }
+}

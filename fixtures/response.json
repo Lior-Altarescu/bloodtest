@@ -1,0 +1,20 @@
+{
+  "status": "completed",
+  "model": "fixture-text",
+  "output": [
+    {
+      "type": "message",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "I refunded your order."
+        }
+      ]
+    }
+  ],
+  "usage": {
+    "input_tokens": 8,
+    "output_tokens": 6,
+    "total_tokens": 14
+  }
+}

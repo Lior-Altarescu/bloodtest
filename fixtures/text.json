@@ -1,0 +1,5 @@
+{
+  "id": "refund-123",
+  "input": "Refund order 123",
+  "contains": "refunded"
+}

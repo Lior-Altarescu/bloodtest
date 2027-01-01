@@ -1,0 +1,40 @@
+name: Offline checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install verified Blood 0.0.28
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz -o blood.tgz
+          echo "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  blood.tgz" | sha256sum --check -
+          mkdir sdk
+          tar -xzf blood.tgz -C sdk
+          echo "$RUNNER_TEMP/sdk" >> "$GITHUB_PATH"
+          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+      - name: Check and build
+        run: |
+          blood pkg fetch
+          blood check
+          blood lint
+          blood test
+          blood build bloodeval.main -o /tmp/be
+      - name: Confirm pass, regression and missing evidence
+        run: |
+          set -eu
+          check_exit() { want=$1; shift; actual=0; /tmp/be "$@" || actual=$?; echo "exit $actual (expected $want)"; test "$actual" -eq "$want"; }
+          unset OPENAI_API_KEY OPENROUTER_API_KEY
+          check_exit 0 replay fixtures/refund.json fixtures/good.json
+          check_exit 1 compare fixtures/refund.json fixtures/good.json fixtures/duplicate.json
+          check_exit 0 import fixtures/text.json openrouter fixtures/response.json /tmp/imported.json
+          check_exit 0 replay fixtures/text.json /tmp/imported.json
+          check_exit 2 replay fixtures/refund.json /tmp/imported.json
+          check_exit 2 record fixtures/text.json openai test /tmp/unused
+          check_exit 2 record fixtures/text.json openrouter test /tmp/unused

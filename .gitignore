@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+.blood/
+recordings/
+*.local.json
+/bloodeval
+*.o
+*.exe
+*.log

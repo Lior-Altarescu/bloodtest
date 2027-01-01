@@ -31,6 +31,15 @@ cd returns-demo
 bloodtest eval suite.yaml --replay answers --html report.html --include-text</pre>
 <p>Open <code>report.html</code> to review both answers. Only include text with data you can share.</p>
 <a href="https://github.com/Lior-Altarescu/bloodtest/blob/main/docs/automation.md">Set up CI ↗</a> &nbsp; <a href="https://github.com/Lior-Altarescu/bloodtest/blob/main/docs/migration.md">Audit a Promptfoo suite ↗</a>
+</section>
+<section><small>03 / Request preview</small><h2>One edit. Two new answers.</h2>
+<p>Change a single review in the example above. Each prompt needs a new answer for that review. BloodTest can regrade the other six answers locally.</p>
+<div class="grid">
+<div><strong>Full refresh</strong><code>8 generation requests</code>Four reviews × two prompts.</div>
+<div><strong>Selective refresh</strong><code>2 generation requests</code>Six answers reused. All eight graded.</div>
+</div>
+<p>These counts come from synthetic recordings. Token usage and pricing determine the actual bill.</p>
+<a class="cta" href="https://github.com/Lior-Altarescu/bloodtest/blob/main/docs/efficiency.md">Reproduce the example ↗</a>
 </section></main>
 <footer>Built with pre-alpha Blood. TLS is unaudited. Use synthetic inputs. <a href="https://github.com/Lior-Altarescu/bloodtest/blob/main/SECURITY.md">Security</a> · <a href="https://github.com/Lior-Altarescu/bloodtest/blob/main/LICENSE">Apache 2.0</a></footer>
 </body></html>

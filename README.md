@@ -119,6 +119,16 @@ Use `--include-text` with bench and HTML or JSON only when it is safe to share t
 
 ## Gate a pull request
 
+**BloodTest AI Eval Gate** runs offline. [Marketplace release plan](docs/marketplace.md) · [Request savings and reliability examples](docs/efficiency.md)
+
+Preview a selective refresh without a key. Change one review in the four-review example and six of the eight existing answers can still be graded.
+
+```sh
+bloodtest diff fixtures/prompts.yaml --base fixtures/prompts
+```
+
+Use `eval --live --reuse DIR` only with trusted recordings. Missing or mismatched answers trigger paid requests. Use `--repeat N --min-reliability PERCENT` separately to test fresh trials. The HTML dashboard shows pass counts and estimated generation cost per pass. Use `capture` to turn a failing answer into a synthetic regression case.
+
 [Set up automatic baseline retrieval and optional status comments](docs/automation.md).
 
 The [BloodTest workflow](.github/workflows/bloodtest.yml) runs **AI regression gate** on every pull request and push to main. It checks the [prompt comparison](fixtures/prompts.yaml) using eight synthetic recordings. This checks committed fixtures. To catch changes to your own agent, generate fresh candidate recordings in an earlier CI step or commit updated snapshots with the change. Review baseline changes separately.

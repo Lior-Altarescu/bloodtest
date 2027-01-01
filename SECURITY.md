@@ -4,6 +4,8 @@ BloodTest is experimental. Use synthetic prompts and test credentials. Blood's T
 
 - Keep provider secrets out of untrusted PR jobs. The included action works offline.
 - Treat paths and datasets as trusted input. File references can traverse symlinks.
+- Treat `--reuse` directories as private trusted data. Never use PR-supplied recordings to decide which live calls to skip. Changed or missing files can incur charges. Keep credentials out of fork jobs.
+- For `capture`, supply synthetic replacement inputs and expectations. Command arguments can be logged. Review generated files before sharing them.
 - Raw live captures, imported answers and --include-text exports can contain sensitive data. Case IDs, labels and model names remain visible in ordinary reports.
 - Custom grading code is never executed by the migration command. Do not enable unsupported checks by deleting them without reviewing changes in coverage.
 

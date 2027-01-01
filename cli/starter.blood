@@ -1,4 +1,4 @@
-namespace bloodeval
+namespace bloodtest
 
 priv fn starter(dir: str) -> u8 needs { std.sys.Fs,std.sys.Stdio } fails { Problem } {
     let yaml = """
@@ -32,6 +32,6 @@ priv fn starter(dir: str) -> u8 needs { std.sys.Fs,std.sys.Stdio } fails { Probl
     let data = "${std.json.encode(rows[0])}\n${std.json.encode(rows[1])}\n"
     write_data(std.path.join(dir,"answers.jsonl"),data)?
     import_answers(suite,data,true,std.path.join(dir,"answers"))?
-    emit("Created an offline example. From that directory run bloodeval eval suite.yaml --replay answers --html report.html --include-text")?
+    emit("Created an offline example. From that directory run bloodtest eval suite.yaml --replay answers --html report.html --include-text")?
     0
 }

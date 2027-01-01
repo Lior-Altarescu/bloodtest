@@ -1,4 +1,4 @@
-name: BloodEval
+name: BloodTest
 description: Compare AI prompts and models on recorded answers. Gate regressions, quality, latency and estimated cost.
 author: Lior-Altarescu
 branding:
@@ -28,7 +28,7 @@ inputs:
     default: ''
   artifact-name:
     description: Unique report artifact name for this run
-    default: bloodeval
+    default: bloodtest
 outputs:
   exit-code:
     description: '0 passed, 1 policy violation, 2 evaluation error'
@@ -39,20 +39,20 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Build the pinned BloodEval CLI
+    - name: Build the pinned BloodTest CLI
       shell: bash
       id: build
       run: |
         set -euo pipefail
-        work=$(mktemp -d "$RUNNER_TEMP/bloodeval.XXXXXXXX")
+        work=$(mktemp -d "$RUNNER_TEMP/bloodtest.XXXXXXXX")
         cd "$GITHUB_ACTION_PATH"
         sdk=$(bash .github/setup-sdk.sh)
         export PATH="$sdk:/usr/lib/llvm-18/bin:$PATH"
-        cp package.lock "$RUNNER_TEMP/bloodeval-before.lock"
+        cp package.lock "$RUNNER_TEMP/bloodtest-before.lock"
         blood pkg fetch
-        cmp "$RUNNER_TEMP/bloodeval-before.lock" package.lock
+        cmp "$RUNNER_TEMP/bloodtest-before.lock" package.lock
         blood pkg fetch --frozen
-        blood build bloodeval.main -o "$work/be"
+        blood build bloodtest.main -o "$work/be"
         echo "work=$work" >> "$GITHUB_OUTPUT"
     - name: Evaluate recorded responses
       id: evaluate
@@ -68,7 +68,7 @@ runs:
         MAX_COST: ${{ inputs.max-cost-microusd }}
       run: |
         set -euo pipefail
-        unset OPENAI_API_KEY OPENROUTER_API_KEY GEMINI_API_KEY ANTHROPIC_API_KEY BLOODEVAL_CHAT_URL BLOODEVAL_CHAT_KEY
+        unset OPENAI_API_KEY OPENROUTER_API_KEY GEMINI_API_KEY ANTHROPIC_API_KEY BLOODTEST_CHAT_URL BLOODTEST_CHAT_KEY
         cd "$GITHUB_WORKSPACE"
         args=(ci "$SUITE" --out "$WORK/reports" --min-pass "$MIN_PASS" --max-regressions "$MAX_REG")
         if [[ -n "$BASELINE" ]]; then args+=(--baseline "$BASELINE"); fi
@@ -81,7 +81,7 @@ runs:
         if [[ -s "$WORK/reports/summary.md" ]]; then
           cat "$WORK/reports/summary.md" >> "$GITHUB_STEP_SUMMARY"
         else
-          echo '## BloodEval could not produce a report. Check the evaluation logs.' >> "$GITHUB_STEP_SUMMARY"
+          echo '## BloodTest could not produce a report. Check the evaluation logs.' >> "$GITHUB_STEP_SUMMARY"
           exit 2
         fi
     - name: Upload only the five report files
@@ -104,7 +104,7 @@ runs:
         CODE: ${{ steps.evaluate.outputs.code }}
       run: |
         case "$CODE" in
-          0) echo "BloodEval passed." ;;
-          1) echo "::error::BloodEval policy failed. Inspect the job summary and reports."; exit 1 ;;
-          *) echo "::error::BloodEval could not verify all required evidence and metrics."; exit 2 ;;
+          0) echo "BloodTest passed." ;;
+          1) echo "::error::BloodTest policy failed. Inspect the job summary and reports."; exit 1 ;;
+          *) echo "::error::BloodTest could not verify all required evidence and metrics."; exit 2 ;;
         esac

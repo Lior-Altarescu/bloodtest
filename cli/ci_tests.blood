@@ -1,4 +1,4 @@
-namespace bloodeval
+namespace bloodtest
 
 test "gate checks exact pass ratios and regressions independently" {
     let g = Gate { policy: Policy { min_pass: 67, max_regressions: 1 } }

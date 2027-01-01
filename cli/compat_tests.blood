@@ -1,4 +1,4 @@
-namespace bloodeval
+namespace bloodtest
 
 priv const COMPAT: str = """
     description: Example

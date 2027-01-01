@@ -5,10 +5,10 @@ Start with trusted files. The importer reads data and never evaluates user scrip
 ## Run a compatibility audit
 
 ```sh
-bloodeval migrate fixtures/compat.yaml --html coverage.html
-bloodeval migrate fixtures/compat.yaml --out converted.yaml
-bloodeval import-results converted.yaml fixtures/compat.json --out imported
-bloodeval ci converted.yaml --replay imported --out check-results
+bloodtest migrate fixtures/compat.yaml --html coverage.html
+bloodtest migrate fixtures/compat.yaml --out converted.yaml
+bloodtest import-results converted.yaml fixtures/compat.json --out imported
+bloodtest ci converted.yaml --replay imported --out check-results
 ```
 
 Open **coverage.html** to filter the original cases by supported checks and manual work. A blocked conversion exits 2 and still writes the audit for a parsed suite. No partial YAML is produced. A malformed input file can prevent the audit itself. Use a new output path each time. The report includes case descriptions and metric names, so review those before sharing.
@@ -17,7 +17,7 @@ The included export is synthetic. Inspect [the input](../fixtures/compat.yaml) a
 
 ### Compatibility matrix
 
-| Promptfoo input | BloodEval behavior |
+| Promptfoo input | BloodTest behavior |
 |---|---|
 | YAML with ordered providers and prompts | Forms a prompt-first matrix of 1–8 variants. Supports explicit `openai:responses:MODEL` and `openrouter:MODEL`. Check routing and generation defaults before sending requests. |
 | Text prompts and file references | Accepts plain strings and relative `file://` text or Markdown files. Templates interpolate scalar `{{name}}` variables once. No filters, code, conversation arrays or control flow. |
@@ -41,8 +41,8 @@ Export one JSONL line per case and variant. The variant is one-based and default
 ```
 
 ```sh
-bloodeval import-results converted.yaml answers.jsonl --out replay
-bloodeval ci converted.yaml --replay replay --out gate
+bloodtest import-results converted.yaml answers.jsonl --out replay
+bloodtest ci converted.yaml --replay replay --out gate
 ```
 
 An optional usage object contains integer input_tokens, output_tokens and total_tokens. A raw answer cannot supply judge, embedding or independent event evidence. Use a full recording for those checks. The importer checks completeness before creating the output directory. Suites and inputs are limited to 8 MiB per file.
@@ -92,6 +92,6 @@ Native checks also include contains-none, not-regex, ends-with, JSON schema, cos
 | ollama | Local [Ollama](https://docs.ollama.com/api/openai-compatibility) on 127.0.0.1 port 11434 with the requested model installed |
 | gemini | GEMINI_API_KEY, [Gemini chat compatibility](https://ai.google.dev/gemini-api/docs/openai) |
 | anthropic | ANTHROPIC_API_KEY, [Claude chat compatibility](https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk) |
-| chat | BLOODEVAL_CHAT_URL ending in /chat/completions and optional BLOODEVAL_CHAT_KEY. Use HTTPS outside loopback. The suite cannot supply the URL. |
+| chat | BLOODTEST_CHAT_URL ending in /chat/completions and optional BLOODTEST_CHAT_KEY. Use HTTPS outside loopback. The suite cannot supply the URL. |
 
 Chat targets use one user message and require a completed text response. No streaming, tools or embedding calls on those adapters. They are covered by HTTP stubs. Use synthetic data and test credentials only. The individual record and import commands retain the original Responses format.

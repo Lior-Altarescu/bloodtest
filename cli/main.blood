@@ -1,7 +1,7 @@
-namespace bloodeval
+namespace bloodtest
 
 priv const HELP: str = """
-    BloodEval   /   Compare prompts and models against the same test cases
+    BloodTest   /   Compare prompts and models against the same test cases
 
     Quick start
       init NEW_DIR                Create a synthetic offline suite and sample answers
@@ -31,13 +31,13 @@ priv const HELP: str = """
       import CASE PROVIDER RAW_RESPONSE OUT
       record CASE PROVIDER MODEL OUT
 
-    Try  bloodeval bench fixtures/prompts.yaml --replay fixtures/prompts --html report.html
+    Try  bloodtest bench fixtures/prompts.yaml --replay fixtures/prompts --html report.html
     Only record, ci --live and bench --live send requests. Charges may apply.
     Exit 0  pass     1  failed check     2  invalid input or missing evidence
     """
 
 priv fn suite_command(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { Problem } {
-    if args.len() < 2 { fail Problem.Detail { msg: "Expected a YAML suite. Try bloodeval run fixtures/support.yaml" } }
+    if args.len() < 2 { fail Problem.Detail { msg: "Expected a YAML suite. Try bloodtest run fixtures/support.yaml" } }
     let path = args[1]
     let json = false
     let include_text = false
@@ -56,7 +56,7 @@ priv fn suite_command(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs } 
             }
             if flag == "--case" { filter = args[i].clone() } else { output = args[i].clone() }
             i += 1
-        } else { fail Problem.Detail { msg: "Unknown or repeated option '$flag'. See bloodeval run --help." } }
+        } else { fail Problem.Detail { msg: "Unknown or repeated option '$flag'. See bloodtest run --help." } }
     }
     if !output.is_empty() && (!output.ends_with(".html") || std.path.normalize(output) == std.path.normalize(path)) {
         fail Problem.Detail { msg: "Choose a distinct .html file for the report." }
@@ -133,12 +133,12 @@ priv fn run(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fails { Pr
     if command == "ci" { return ci_command(args)? }
     if command == "bench" || command == "eval" || command == "history" { return benchmark(args)? }
     if command == "run" || command == "list" || command == "validate" { return suite_command(args)? }
-    if command == "--version" { emit("BloodEval 0.4.0-dev")?; return 0 }
+    if command == "--version" { emit("BloodTest 0.4.0-dev")?; return 0 }
     let n: u64 = match command {
         "replay" => 3
         "compare" => 4
         "record" | "import" => 5
-        _ => fail Problem.Detail { msg: "Unknown command '$command'. See bloodeval --help." }
+        _ => fail Problem.Detail { msg: "Unknown command '$command'. See bloodtest --help." }
     }
     if args.len() != n { fail .Arguments }
     let raw_case = read(args[1])?

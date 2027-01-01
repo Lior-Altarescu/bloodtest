@@ -1,4 +1,4 @@
-namespace bloodeval
+namespace bloodtest
 
 priv struct Entry {
     pub vars: Vec<Binding> = []

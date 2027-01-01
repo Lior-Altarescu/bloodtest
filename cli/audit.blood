@@ -1,4 +1,4 @@
-namespace bloodeval
+namespace bloodtest
 
 priv struct AuditRow {
     pub label: str
@@ -22,7 +22,7 @@ priv fn audit_page(m: Migration) -> str {
         <!doctype html><html lang="en"><head><meta charset="utf-8">
         <meta name=viewport content="width=device-width,initial-scale=1">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
-        <title>Migration coverage · BloodEval</title><style>$STYLE
+        <title>Migration coverage · BloodTest</title><style>$STYLE
         .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;background:#17263e;color:white;padding:1.4rem;border-radius:16px;margin:1rem 0}
         .cards strong{font-size:2rem;display:block}.cards span{color:#c0d4ef}
         .sheet{background:white;border:1px solid var(--line);border-radius:14px;overflow:hidden}
@@ -35,7 +35,7 @@ priv fn audit_page(m: Migration) -> str {
         .reason{padding:12px;background:#fff2de;border-radius:9px;color:#824400}
         @media(max-width:700px){.cards{padding:12px;gap:8px;font-size:12px}.cards strong{font-size:20px}
         .row{display:block}.row>div{margin:5px 0}.head{display:none}.switch{font-size:13px;gap:7px}}
-        </style></head><body><header><div><div class=brand>BloodEval</div><small>Promptfoo migration</small></div></header>
+        </style></head><body><header><div><div class=brand>BloodTest</div><small>Promptfoo migration</small></div></header>
         <main><div class=overline>Compatibility audit</div><h1>What can transfer?</h1>
         <p>Each row describes the checks for one test. No model answers were graded.</p>
         <div class=cards><div><strong>${m.portable} / ${m.total}</strong><span>All checks mapped</span></div>

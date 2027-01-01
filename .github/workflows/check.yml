@@ -16,14 +16,14 @@ jobs:
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
       - name: Check and build
         run: |
-          cp package.lock "$RUNNER_TEMP/bloodeval-before.lock"
+          cp package.lock "$RUNNER_TEMP/bloodtest-before.lock"
           blood pkg fetch
-          cmp "$RUNNER_TEMP/bloodeval-before.lock" package.lock
+          cmp "$RUNNER_TEMP/bloodtest-before.lock" package.lock
           blood pkg fetch --frozen
           blood check
           blood lint
           blood test
-          blood build bloodeval.main -o /tmp/be
+          blood build bloodtest.main -o /tmp/be
       - name: Confirm pass, regression and missing evidence
         run: |
           set -eu
@@ -124,13 +124,13 @@ jobs:
       - name: Package tested CLI
         run: |
           mkdir -p "$RUNNER_TEMP/bundle"
-          cp /tmp/be "$RUNNER_TEMP/bundle/bloodeval"
+          cp /tmp/be "$RUNNER_TEMP/bundle/bloodtest"
           cd "$RUNNER_TEMP/bundle"
-          tar -czf bloodeval-linux-x86_64.tar.gz bloodeval
-          sha256sum bloodeval-linux-x86_64.tar.gz > SHA256SUMS
+          tar -czf bloodtest-linux-x86_64.tar.gz bloodtest
+          sha256sum bloodtest-linux-x86_64.tar.gz > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: bloodeval-linux-x86_64
+          name: bloodtest-linux-x86_64
           retention-days: 14
           path: |
             ${{ runner.temp }}/bundle/*.tar.gz

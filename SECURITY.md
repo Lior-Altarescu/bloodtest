@@ -1,6 +1,6 @@
 # Security
 
-BloodEval is experimental. Use synthetic prompts and test credentials. Blood's TLS stack is unaudited. Live runs can incur charges. Only submit trusted suites and recordings. A recording digest detects stale inputs and does not authenticate the author.
+BloodTest is experimental. Use synthetic prompts and test credentials. Blood's TLS stack is unaudited. Live runs can incur charges. Only submit trusted suites and recordings. A recording digest detects stale inputs and does not authenticate the author.
 
 - Keep provider secrets out of untrusted PR jobs. The included action works offline.
 - Treat paths and datasets as trusted input. File references can traverse symlinks.

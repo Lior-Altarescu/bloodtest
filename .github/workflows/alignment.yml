@@ -50,14 +50,14 @@ jobs:
             blood rewrite --from "$PREVIOUS" --to "$VERSION" --apply --allow-dirty
           fi
           blood pkg update
-          cp package.lock "$RUNNER_TEMP/bloodeval-before.lock"
+          cp package.lock "$RUNNER_TEMP/bloodtest-before.lock"
           blood pkg fetch
-          cmp "$RUNNER_TEMP/bloodeval-before.lock" package.lock
+          cmp "$RUNNER_TEMP/bloodtest-before.lock" package.lock
           blood pkg fetch --frozen
           blood check
           blood lint
           blood test
-          blood build bloodeval.main -o /tmp/be
+          blood build bloodtest.main -o /tmp/be
           /tmp/be ci fixtures/prompts.yaml --replay fixtures/prompts --out /tmp/gate
           /tmp/be migrate fixtures/compat.yaml --out /tmp/migrated.yaml
           /tmp/be validate /tmp/migrated.yaml

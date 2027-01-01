@@ -1,4 +1,4 @@
-namespace bloodeval
+namespace bloodtest
 
 @derive(std.Json)
 priv struct Side {
@@ -104,7 +104,7 @@ priv fn summary(side: Side) -> str {
 }
 
 priv fn terminal(r: Report) -> str {
-    let out = "BloodEval  /  ${r.name}\n\n"
+    let out = "BloodTest  /  ${r.name}\n\n"
     for row in r.rows {
         let tag = match row.status {
             "improved" => "IMPROVED  "

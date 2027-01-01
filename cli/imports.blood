@@ -1,4 +1,4 @@
-namespace bloodeval
+namespace bloodtest
 
 /// Accept one output per case and variant. Regrade every answer locally.
 @derive(std.Json)

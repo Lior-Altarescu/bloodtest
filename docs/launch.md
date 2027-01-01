@@ -1,8 +1,8 @@
-# BloodEval release checklist
+# BloodTest release checklist
 
 ## Positioning
 
-BloodEval compares prompts and models in CI. It can grade saved responses locally, flag regressions against a reviewed baseline and generate a standalone HTML report. The native CLI is written in Blood. A migration audit identifies which declarative Promptfoo checks it can preserve.
+BloodTest compares prompts and models in CI. It can grade saved responses locally, flag regressions against a reviewed baseline and generate a standalone HTML report. The native CLI is written in Blood. A migration audit identifies which declarative Promptfoo checks it can preserve.
 
 ## Before public distribution
 
@@ -25,7 +25,7 @@ Promote the tool through useful examples. Respect repository contribution rules.
 
 ## Short announcement draft
 
-I built BloodEval to answer a question I keep running into when changing an AI prompt. Which answers improved, which regressed and what did the change cost?
+I built BloodTest to answer a question I keep running into when changing an AI prompt. Which answers improved, which regressed and what did the change cost?
 
 The demo runs locally with saved responses. No model keys are needed. A single native CLI builds a comparison report and can fail a GitHub Actions check when a previously passing case breaks. If you use Promptfoo, there's a read-only migration audit that tells you which checks transfer and which require manual work.
 

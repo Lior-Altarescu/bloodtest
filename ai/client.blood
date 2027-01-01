@@ -55,8 +55,8 @@ pub fn Client.from_env(p: Provider) -> Client needs { std.sys.Env } fails { Erro
         .Anthropic => "ANTHROPIC_API_KEY"
         .Ollama => return Client.new(.Ollama,"ollama")?
         .Chat => {
-            let url = std.sys.Env.var_non_empty("BLOODEVAL_CHAT_URL") ?? ""
-            let key = std.sys.Env.var_non_empty("BLOODEVAL_CHAT_KEY") ?? ""
+            let url = std.sys.Env.var_non_empty("BLOODTEST_CHAT_URL") ?? ""
+            let key = std.sys.Env.var_non_empty("BLOODTEST_CHAT_KEY") ?? ""
             return Client.chat_endpoint(url,move key)?
         }
     }

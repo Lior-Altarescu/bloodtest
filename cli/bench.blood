@@ -1,4 +1,4 @@
-namespace bloodeval
+namespace bloodtest
 
 priv fn file_name(m: u64, i: u64) -> str { "m${m+1}-c${i+1}.json" }
 

@@ -1,4 +1,4 @@
-namespace bloodeval
+namespace bloodtest
 
 priv struct Migration {
     pub total: u64 = 0

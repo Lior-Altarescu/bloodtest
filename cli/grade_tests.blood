@@ -1,4 +1,4 @@
-namespace bloodeval
+namespace bloodtest
 
 priv fn example() -> Case {
     Case { id: "id", input: "prompt", contains: "refunded",

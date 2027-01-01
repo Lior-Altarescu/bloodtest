@@ -1,6 +1,6 @@
 Package {
-    name: "bloodeval"
-    entry: "bloodeval.main"
+    name: "bloodtest"
+    entry: "bloodtest.main"
     deps: [
         Dep { name: "jsonschema", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "28be0190c321b4931529a9ff4384b8f5f8667dcd", path: "pkg/jsonschema" } }
         Dep { name: "regex", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "28be0190c321b4931529a9ff4384b8f5f8667dcd", path: "pkg/regex" } }

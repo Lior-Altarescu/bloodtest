@@ -17,6 +17,7 @@ jobs:
           persist-credentials: false
       - uses: ./
         with:
-          suite: fixtures/ci.yaml
+          suite: fixtures/prompts.yaml
+          replay: fixtures/prompts
           min-pass: '100'
           max-regressions: '0'

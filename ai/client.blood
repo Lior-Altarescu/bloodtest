@@ -126,3 +126,43 @@ pub fn Client.generate(c: Client, request: Request) -> Reply needs { http.Client
     let raw = res.text() catch { e => fail Error.InvalidResponse }
     parse(raw)?
 }
+
+@derive(std.Json)
+priv struct VectorRequest {
+    pub model: str
+    pub input: Vec<str>
+    pub encoding_format: str
+}
+
+@derive(std.Json)
+priv struct VectorItem {
+    pub index: u64
+    pub embedding: Vec<f64>
+}
+
+@derive(std.Json)
+priv struct VectorResponse {
+    pub data: Vec<VectorItem>
+}
+
+/// Return vectors in reference, answer order even when the server reorders data.
+pub fn Client.embed_pair(c: Client, model: str, reference: str, answer: str) -> Vec<Vec<f64>> needs { http.Client } fails { Error } {
+    if model.trim().is_empty() || reference.is_empty() || answer.is_empty() { fail .InvalidRequest }
+    let url = match c.provider {
+        .OpenAI => "https://api.openai.com/v1/embeddings"
+        .OpenRouter => "https://openrouter.ai/api/v1/embeddings"
+    }
+    let payload = VectorRequest { model: model.clone(), input: [reference.clone(), answer.clone()], encoding_format: "float" }
+    let req = http.ClientRequest.post(url).with_json_body(std.json.encode(payload))
+        .with_timeout(http.ClientTimeout { total_ms: 120_000, idle_ms: 60_000 })
+        .with_max_response_bytes(8_388_608)
+    let auth = req.with_bearer(c.key.expose()) catch { e => fail Error.InvalidRequest }
+    let res = http.Client.execute(auth) catch { e => fail Error.Transport }
+    if !res.is_ok() { fail Error.Http { status: res.status } }
+    let raw = res.text() catch { e => fail Error.InvalidResponse }
+    let obj = std.json.decode<VectorResponse>(raw) catch { e => fail Error.InvalidResponse }
+    let v = obj.data
+    if v.len() != 2 || v[0].index > 1 || v[1].index > 1 || v[0].index == v[1].index ||
+        v[0].embedding.is_empty() || v[0].embedding.len() != v[1].embedding.len() { fail .InvalidResponse }
+    [v[v[0].index].embedding.clone(), v[v[1].index].embedding.clone()]
+}

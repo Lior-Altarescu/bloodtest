@@ -2,6 +2,9 @@ Package {
     name: "bloodeval"
     entry: "bloodeval.main"
     deps: [
+        Dep { name: "jsonschema", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "28be0190c321b4931529a9ff4384b8f5f8667dcd", path: "pkg/jsonschema" } }
+        Dep { name: "regex", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "28be0190c321b4931529a9ff4384b8f5f8667dcd", path: "pkg/regex" } }
+        Dep { name: "csv", source: .Blood }
         Dep { name: "yaml", source: .Blood }
         Dep { name: "html", source: .Blood }
         Dep { name: "ai", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }

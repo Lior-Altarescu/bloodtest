@@ -9,7 +9,9 @@ priv fn fetch_one(client: ai.Client, target: Target, c: Case, path: str) -> Tria
     let elapsed = (std.sys.Clock.now() - started) / 1000
     let r = Recording { version: 1, case_id: c.id.clone(), input: c.input.clone(), provider: target.provider.name(),
         requested_model: .Some(target.model.clone()), latency_us: .Some(elapsed), reply }
+    let grading = try collect_grades(client, c, mut r)
     write_data(path, std.json.encode(r))?
+    if grading.is_err() { return failure(c.id, "Grading request failed or returned an invalid result") }
     measure(target, c, r)
 }
 
@@ -39,9 +41,10 @@ priv fn run_matrix(s: Suite, hash: str, root: str, source: str, clients: Vec<ai.
     let models: Vec<Stats> = []
     for m in 0..s.models.len() {
         let target = s.models[m]
-        let stats = Stats { provider: target.provider.name(), model: target.model.clone(), trials: [] }
+        let stats = Stats { label: target.label.clone(), provider: target.provider.name(), model: target.model.clone(), trials: [] }
         for i in 0..s.cases.len() {
-            let c = s.cases[i].spec
+            let c = s.cases[i].spec.clone()
+            c.input = target.prompt.replace("{{input}}", c.input)
             let file = file_name(m, i)
             let trial = if online {
                 fetch_one(clients[m], target, c, std.path.join(dir, file))?
@@ -90,7 +93,7 @@ priv fn read_history(root: str, hash: str, mode: str, s: Suite) -> Vec<Batch> ne
         if b.models.len() != s.models.len() || b.run_id != name { fail .Format }
         for i in 0..b.models.len() {
             let m = b.models[i]
-            if m.model != s.models[i].model || m.provider != s.models[i].provider.name() ||
+            if m.label != s.models[i].label || m.model != s.models[i].model || m.provider != s.models[i].provider.name() ||
                 m.trials.len() != s.cases.len() || m.passed > m.trials.len() { fail .Mismatch }
             for j in 0..m.trials.len() {
                 if m.trials[j].id != s.cases[j].spec.id { fail .Mismatch }

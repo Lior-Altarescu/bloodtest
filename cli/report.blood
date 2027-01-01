@@ -100,9 +100,10 @@ priv fn panel(s: Side, label: str) -> str {
     if s.score is .Some(score) {
         out.push("<strong>${html.escape_text(score.model)} · ${html.escape_text(score.provider)}</strong>")
         if s.text is .Some(reply) { out.push("<blockquote>${html.escape_text(reply)}</blockquote>") }
-        if score.text_match {
+        out.push(check_lines(score.findings))
+        if score.text_match && score.findings.is_empty() {
             out.push("<p class=check>✓ Required text found</p>")
-        } else {
+        } else if !score.text_match {
             out.push("<p class=miss>× Required text missing</p>")
         }
         if score.expected is .Some(wanted) {
@@ -186,5 +187,15 @@ priv fn render(r: Report) -> str {
         out.push("</div></details>")
     }
     out.push("</div><footer>Pass rates include all selected cases. Errors are not passes. Open any case to inspect its checks and token usage.</footer></main></body></html>")
+    out
+}
+
+priv fn check_lines(items: Vec<Finding>) -> str {
+    let out: str = ""
+    for f in items {
+        let css = if f.ok { "check" } else { "miss" }
+        let mark = if f.ok { "✓" } else { "×" }
+        out.push("<small class=$css>$mark ${html.escape_text(f.label)} · ${html.escape_text(f.detail)}</small>")
+    }
     out
 }

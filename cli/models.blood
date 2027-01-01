@@ -1,6 +1,8 @@
 namespace bloodeval
 
 priv struct Target {
+    pub label: str = ""
+    pub prompt: str = "{{input}}"
     pub provider: ai.Provider
     pub model: str
     pub input_rate: Option<u64>
@@ -17,9 +19,12 @@ priv fn rate(doc: yaml.Doc, node: yaml.NodeId, key: str) -> Option<u64> fails { 
 
 priv fn targets(doc: yaml.Doc, root: yaml.NodeId) -> Vec<Target> fails { Problem } {
     let out: Vec<Target> = []
-    let .Some(items) = doc.get(root, "models") else { return out }
+    let .Some(items) = doc.get(root, "models") else {
+        if doc.get(root, "prompts").is_some() { fail .Format }
+        return out
+    }
     let n = doc.child_count(items)
-    if doc.kind(items) != .Seq || n < 2 || n > 8 {
+    if doc.kind(items) != .Seq || n == 0 || (n < 2 && !doc.get(root, "prompts").is_some()) || n > 8 {
         fail Problem.Detail { msg: "Provide 2 to 8 models. The first is the baseline." }
     }
     for i in 0..n {
@@ -42,7 +47,32 @@ priv fn targets(doc: yaml.Doc, root: yaml.NodeId) -> Vec<Target> fails { Problem
         }
         out.push(Target { provider, model, input_rate, output_rate })
     }
-    out
+    let .Some(prompts) = doc.get(root, "prompts") else { return out }
+    let count = doc.child_count(prompts)
+    if doc.kind(prompts) != .Seq || count*n < 2 || count*n > 8 {
+        fail Problem.Detail { msg: "Use 2 to 8 prompt and model combinations." }
+    }
+    let matrix: Vec<Target> = []
+    for i in 0..count {
+        let .Some(p) = doc.at(prompts, i) else { fail .Format }
+        known(doc, p, ["label", "template"], "prompt")?
+        let label = scalar(doc, p, "label", "prompt")?
+        let template = scalar(doc, p, "template", "prompt")?
+        let rest = template.replace("{{input}}", "")
+        if rest == template || rest.contains("{{") || rest.contains("}}") {
+            fail Problem.Detail { msg: "Each prompt needs {{input}} as its only variable." }
+        }
+        for prior in matrix {
+            if prior.label == label { fail Problem.Detail { msg: "Duplicate prompt label." } }
+        }
+        for t in out {
+            let variant = t.clone()
+            variant.label = label.clone()
+            variant.prompt = template.clone()
+            matrix.push(variant)
+        }
+    }
+    matrix
 }
 
 /// A cent per million tokens equals ten nanodollars per token.
@@ -57,6 +87,9 @@ priv fn estimate(t: Target, usage: Option<ai.Usage>) -> Option<u64> {
 @derive(std.Json)
 priv struct Trial {
     pub id: str
+    pub prompt: Option<str> = .None
+    pub answer: Option<str> = .None
+    pub findings: Vec<Finding> = []
     pub status: str
     pub returned_model: str = ""
     pub latency_us: Option<u64> = .None
@@ -69,6 +102,7 @@ priv struct Trial {
 priv struct Stats {
     pub provider: str
     pub model: str
+    pub label: str = ""
     pub trials: Vec<Trial>
     pub passed: u64 = 0
     pub errors: u64 = 0
@@ -102,13 +136,13 @@ priv fn measure(t: Target, c: Case, r: Recording) -> Trial {
         .Ok(s) => s.clone()
         .Err(e) => return failure(c.id, match e {
             .Mismatch => "Wrong case ID, version or input"
-            .Evidence => "Missing or ambiguous ledger"
+            .Evidence => "Missing or invalid grading evidence"
             _ => "Invalid recording"
         })
     }
     Trial { id: c.id.clone(), status: if score.passed { "pass" } else { "fail" },
         returned_model: r.reply.model.clone(), latency_us: r.latency_us,
-        usage: score.usage, cost_nanos: estimate(t, score.usage) }
+        findings: score.findings.clone(), usage: score.usage, cost_nanos: estimate(t, score.usage) }
 }
 
 priv fn aggregate(mut model: Stats) {
@@ -128,4 +162,9 @@ priv fn aggregate(mut model: Stats) {
         model.p50_us = .Some(times[(n - 1) / 2])
         model.p95_us = .Some(times[(95 * n - 1) / 100])
     }
+}
+
+priv fn variant_name(m: Stats) -> str {
+    if m.label.is_empty() { return m.model.clone() }
+    "${m.label} / ${m.model}"
 }

@@ -1,0 +1,18 @@
+name: Review sentiment
+models:
+  - provider: openai
+    model: demo-model
+    input_cents_per_million: 100
+    output_cents_per_million: 200
+prompts:
+  - label: Direct
+    template: 'Label the sentiment of this review: {{input}}'
+  - label: Structured
+    template: 'Return only JSON with one key sentiment (positive, neutral or negative). Consider sarcasm. Review: {{input}}'
+dataset: reviews.csv
+assertions:
+  - kind: json
+  - kind: schema
+    value: '{"type":"object","required":["sentiment"],"additionalProperties":false,"properties":{"sentiment":{"enum":["positive","neutral","negative"]}}}'
+  - kind: contains
+    value: '"{{expected}}"'

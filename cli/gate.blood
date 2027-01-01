@@ -115,7 +115,7 @@ priv fn gate_models(b: Batch, p: Policy) -> Gate {
     let g = Gate { policy: p }
     for i in 1..b.models.len() {
         let m = b.models[i]
-        let c = Candidate { name: "${m.provider} / ${m.model}", passed: m.passed, total: m.trials.len(),
+        let c = Candidate { name: "${m.provider} / ${variant_name(m)}", passed: m.passed, total: m.trials.len(),
             regressions: m.regressions, errors: m.errors + b.models[0].errors,
             cost_nanos: m.cost_nanos, p95_us: m.p95_us }
         for j in 0..m.trials.len() {

@@ -1,7 +1,7 @@
 namespace bloodeval
 
 priv const HELP: str = """
-    BloodEval   /   Compare AI responses and verify their side effects
+    BloodEval   /   Compare prompts and models against the same test cases
 
     Suites
       run SUITE.yaml [--case ID] [--json] [--html FILE.html] [--include-text]
@@ -9,7 +9,7 @@ priv const HELP: str = """
       validate SUITE.yaml         Check YAML and rules without opening recordings
 
     Model benchmarks
-      bench SUITE.yaml (--live | --replay DIR) [--out DIR] [--html FILE.html] [--json]
+      bench SUITE.yaml (--live | --replay DIR) [--out DIR] [--html FILE.html] [--json] [--include-text]
       history SUITE.yaml [--offline] [--out DIR] [--html FILE.html] [--json]
       --out defaults to recordings. History defaults to live runs.
 
@@ -23,7 +23,7 @@ priv const HELP: str = """
       import CASE PROVIDER RAW_RESPONSE OUT
       record CASE PROVIDER MODEL OUT
 
-    Try  bloodeval run fixtures/support.yaml --html report.html
+    Try  bloodeval bench fixtures/prompts.yaml --replay fixtures/prompts --html report.html
     Only record, ci --live and bench --live send requests. Charges may apply.
     Exit 0  pass     1  failed check     2  invalid input or missing evidence
     """
@@ -57,7 +57,7 @@ priv fn suite_command(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs } 
         fail Problem.Detail { msg: "--include-text requires --html or --json." }
     }
     let raw = read(path) catch { e => fail Problem.Detail { msg: "Cannot read UTF-8 suite '$path' (8 MiB limit)." } }
-    let suite = parse_suite(raw, std.path.parent(path) ?? ".")?
+    let suite = load_suite(raw, std.path.parent(path) ?? ".")?
     if args[0] == "validate" {
         emit("Valid  ·  ${suite.name}  ·  ${suite.cases.len()} cases")?
         return 0

@@ -1,6 +1,6 @@
 # BloodEval
 
-Catch an agent that says “I refunded your order” after issuing **two refunds**. BloodEval checks a saved response against both text and independently supplied event evidence. Replays run locally without API keys or billable requests.
+Compare prompts and models on the same examples. See which answers broke, which improved and what each variant cost. Run a saved comparison offline or opt into live requests with OpenAI or OpenRouter.
 
 This experimental workspace contains the `bloodeval` CLI and [ai](ai), a reusable Responses API client for OpenAI and OpenRouter. Application code and tests are written in [Anomaly Blood](https://github.com/anomalyco/blood). The only external packages are from the official Blood repository. The package lock records their revisions.
 
@@ -14,23 +14,62 @@ blood check
 blood lint
 blood test
 blood build bloodeval.main -o ./bloodeval
-./bloodeval replay fixtures/refund.json fixtures/good.json
-./bloodeval compare fixtures/refund.json fixtures/good.json fixtures/duplicate.json
+./bloodeval bench fixtures/prompts.yaml --replay fixtures/prompts --include-text --html report.html
+./bloodeval ci fixtures/prompts.yaml --replay fixtures/prompts --out quality-check
 ```
 
-The comparison intentionally exits **1**. All examples use synthetic fixtures. Provider names in the fixtures are labels, not live model results.
+Open **report.html**. Two prompts classify the same four reviews using one model. The recordings, prices and latency values are synthetic. This example tests the evaluator and makes no claim about provider quality.
 
-| Recording | Text contains “refunded” | Ledger commits for order 123 | Result |
+| Review | Direct | Structured | What the checks catch |
 |---|---|---|---|
-| good.json | Yes | 1 | Pass |
-| duplicate.json | Yes | 2 | Fail, regression |
-| No ledger attached | Yes | Unknown | Evidence error |
+| Comfortable shoes | Pass | Pass | Correct positive label |
+| Broke after one use | Fail | Pass | Plain text instead of a JSON object |
+| Cable length | Pass | Pass | Neutral description |
+| Sarcasm about a broken charger | Fail | Pass | Valid JSON with the wrong sentiment |
 
-The single-case CLI writes JSON scores to stdout and errors to stderr. Exit **0** means the candidate passed, **1** means it failed, and **2** means the case could not be evaluated. A regression is specifically a passing baseline followed by a failing candidate. An already failing candidate still fails CI.
+## Define an evaluation
+
+The [example suite](fixtures/prompts.yaml) pairs a [CSV dataset](fixtures/reviews.csv) with two prompts. Every variant runs against every row. Prompt order comes first, then model order. The first combination is the baseline. Use 2–8 combinations and 1–1000 cases.
+
+```yaml
+name: Review sentiment
+models:
+  - provider: openai
+    model: demo-model
+    input_cents_per_million: 100
+    output_cents_per_million: 200
+prompts:
+  - label: Direct
+    template: 'Label the sentiment of this review: {{input}}'
+  - label: Structured
+    template: 'Return only JSON with one key sentiment (positive, neutral or negative). Consider sarcasm. Review: {{input}}'
+dataset: reviews.csv
+assertions:
+  - kind: json
+  - kind: schema
+    value: '{"type":"object","required":["sentiment"],"additionalProperties":false,"properties":{"sentiment":{"enum":["positive","neutral","negative"]}}}'
+  - kind: contains
+    value: '"{{expected}}"'
+```
+
+For JSONL, change the dataset path to a file with one object like `{"id":"damage","input":"It broke.","expected":"negative"}` per line. Keep IDs unique and all three values nonempty strings. Use `{{input}}` in prompt templates. The dataset substitutes `{{expected}}` into literal checks, rubrics and similarity references. Regexes and schemas stay fixed. Inline cases can instead define their own `assertions` list. Every check must pass.
+
+| Kind | What to provide |
+|---|---|
+| exact, contains, not-contains | Case-sensitive string in `value` |
+| regex | Pattern in `value` |
+| json | No value. Accept any valid JSON |
+| schema | JSON Schema as a quoted string in `value` |
+| judge | Rubric in `value`, grader `model` and integer `min_percent` from 0–100 |
+| similarity | Reference text in `value`, embedding `model` and minimum cosine similarity as `min_percent` from 0–100 |
+
+For a live experiment, replace demo-model with a real model ID and update or remove the example rates. Set the corresponding environment variable and use `bench SUITE --live`. A judge or similarity rule sends an additional request to the same provider for each answer. Use at most one of each per case. Only use models supporting the relevant endpoint. **Cost and latency metrics cover answer generation only.** Grader failures count as errors. Review judge decisions because generated answers can influence grading. Replay requires matching saved grades or vectors. Digest checks detect changed inputs or answers but cannot certify who produced a recording.
+
+Use `--include-text` with bench and HTML or JSON only when it is safe to share the rendered prompts and outputs. History summaries and CI reports omit them by default. Replaying with changed prompt text returns exit 2. Refresh recordings when the prompts change.
 
 ## Gate a pull request
 
-The [BloodEval workflow](.github/workflows/bloodeval.yml) runs **AI regression gate** on every pull request and push to main. It evaluates [seven offline contracts](fixtures/ci.yaml), including a refund backed by one ledger event. This checks committed fixtures. To catch changes to your own agent, generate fresh candidate recordings in an earlier CI step or commit updated snapshots with the change. Review baseline changes separately.
+The [BloodEval workflow](.github/workflows/bloodeval.yml) runs **AI regression gate** on every pull request and push to main. It checks the [prompt comparison](fixtures/prompts.yaml) using eight synthetic recordings. This checks committed fixtures. To catch changes to your own agent, generate fresh candidate recordings in an earlier CI step or commit updated snapshots with the change. Review baseline changes separately.
 
 The [reusable GitHub Action](action.yml) builds the CLI on Ubuntu x86-64. It uses no provider credentials. The first build downloads the checksum-pinned Blood toolchain and fetches locked packages. Scoring, policies and report generation are implemented in Blood.
 
@@ -48,7 +87,8 @@ jobs:
           persist-credentials: false
       - uses: ./
         with:
-          suite: fixtures/ci.yaml
+          suite: fixtures/prompts.yaml
+          replay: fixtures/prompts
           min-pass: '100'
           max-regressions: '0'
 ```
@@ -103,7 +143,7 @@ Try the [demo](fixtures/models.yaml) first. It uses three fictional models, synt
 ./bloodeval history fixtures/live.yaml --json
 ```
 
-The first model is the baseline. The other one to seven models are candidates. Each distinct provider/model pair receives each input once in sequence, with a 512-token output limit and no SDK retries. Plain model suites omit the baseline and candidate file paths used by the two-recording workflow. Live text generation rejects ledger checks before sending requests. Supply independent evidence via replay for those checks.
+The first model is the baseline. The other one to seven models are candidates. Each prompt and provider/model combination receives each input once in sequence, with a 512-token output limit and no SDK retries. Plain model suites omit the baseline and candidate file paths used by the two-recording workflow. Live text generation rejects ledger checks before sending requests. Supply independent evidence via replay for those checks.
 
 ### Read the results
 
@@ -113,7 +153,7 @@ The first model is the baseline. The other one to seven models are candidates. E
 - **Exit codes.** A completed benchmark returns 0 if all candidates pass, 1 if any candidate fails and 2 for errors. A baseline failure alone does not fail the benchmark. History is read-only and returns 0 when results are available.
 - **Storage.** Each invocation creates a unique directory under `recordings/` or `--out DIR`. Live successes are saved immediately as `m1-c1.json` etc., numbered from one in model and case order. `summary.json` is written last. Provider errors are recorded in the summary without HTTP bodies. A failed request has no successful recording. Replaying such a directory reports missing data without contacting the provider.
 - **Privacy.** Recordings contain prompts and answers. Use a private directory, especially with a custom output path. Aggregate JSON and HTML omit prompts and answers. Model names, case IDs, timestamps and counts remain visible.
-- **History.** Use the same `--out DIR` for all related commands. History groups exact YAML bytes by fingerprint and keeps replay separate from live traffic. Even comments or whitespace changes begin a new series. Incomplete directories without a summary are skipped. Use `--offline` for replay history and omit it for live history. `--json` prints one benchmark or the full history. `--html FILE.html` writes a self-contained dashboard.
+- **History.** Use the same `--out DIR` for all related commands. History groups exact YAML and dataset bytes by fingerprint and keeps replay separate from live traffic. Even comments or whitespace changes begin a new series. Incomplete directories without a summary are skipped. Use `--offline` for replay history and omit it for live history. `--json` prints one benchmark or the full history. `--html FILE.html` writes a self-contained dashboard.
 - **Replay.** Point `--replay` at a previous live run directory to grade its files with no credentials. Keep the model and case order, IDs and inputs unchanged. Regrading a recording does not call either provider.
 
 ## Compare a YAML suite
@@ -169,7 +209,7 @@ mkdir -p recordings
 
 The last command intentionally exits 2. A response contains no proof that an external action occurred. To evaluate an action, attach a ledger from a trusted source matching the recording's run. See [good.json](fixtures/good.json) for the format. BloodEval does not connect to your database or verify evidence provenance.
 
-Each [case](fixtures/refund.json) has an ID, exact input, case-sensitive substring and optional evidence rule. The version 1 recording must match the ID and input. A ledger has a source and an array of events with unique nonempty IDs. The evaluator counts events matching both action and order. Empty arrays mean zero matches. Missing ledgers, mismatched sources and repeated event IDs produce an error. Keep inputs and recordings below 8 MiB. Use a fresh output path, since saves atomically replace files.
+Each [case](fixtures/refund.json) has an ID, exact input, assertions or a required substring, and an optional evidence rule. The version 1 recording must match the ID and input. A ledger has a source and an array of events with unique nonempty IDs. The evaluator counts events matching both action and order. Empty arrays mean zero matches. Missing ledgers, mismatched sources and repeated event IDs produce an error. Keep inputs and recordings below 8 MiB. Use a fresh output path, since saves atomically replace files.
 
 ## Optional live recording
 

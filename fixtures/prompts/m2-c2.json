@@ -1,0 +1,1 @@
+{"version":1,"case_id":"damage","input":"Return only JSON with one key sentiment (positive, neutral or negative). Consider sarcasm. Review: It broke after one use.","provider":"openai","reply":{"model":"demo-model","text":"{\"sentiment\":\"negative\"}","usage":{"input_tokens":38,"output_tokens":7,"total_tokens":45}},"latency_us":310000}

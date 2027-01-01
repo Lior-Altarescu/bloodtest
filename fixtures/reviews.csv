@@ -1,0 +1,5 @@
+id,input,expected
+delight,"Light, comfortable and worth every penny.",positive
+damage,"It broke after one use.",negative
+fact,"The cable is two meters long.",neutral
+sarcasm,"Great, another charger that stopped working.",negative

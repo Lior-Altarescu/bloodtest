@@ -1,6 +1,15 @@
 Lock {
   deps: [
     LockedDep {
+      name: "csv"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.28"
+      commit: "c3b7430d145ebedb7248e0b92a86780d14c8c211"
+      hash: "blake3:de0fc428625af89c37f78d310a53fb01b6127f76c127a743c362d455c747b00c"
+      path: "pkg/csv"
+    }
+    LockedDep {
       name: "html"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
@@ -19,6 +28,23 @@ Lock {
       path: "pkg/http"
       deps: ["html", "schedule", "tls", "tls.io"]
       caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    }
+    LockedDep {
+      name: "jsonschema"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      commit: "28be0190c321b4931529a9ff4384b8f5f8667dcd"
+      hash: "blake3:b8e2fd0432070bb5800b508354af896f552e5fd5990d60f07e95b54780eb5f0d"
+      path: "pkg/jsonschema"
+      deps: ["regex"]
+    }
+    LockedDep {
+      name: "regex"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      commit: "28be0190c321b4931529a9ff4384b8f5f8667dcd"
+      hash: "blake3:87f5cbf60033bd4757e3a15994bb9f2cfa32d36e629645f97774e06aaca2d814"
+      path: "pkg/regex"
     }
     LockedDep {
       name: "schedule"

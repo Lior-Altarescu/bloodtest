@@ -81,3 +81,18 @@ jobs:
           grep -q 'CI · FAIL' "$d/models/report.html"
           grep -q 'CI · PASS' "$d/allowed/report.html"
           grep -q 'CI · ERROR' "$d/error/report.html"
+      - name: Compare prompt variants and verify export privacy
+        run: |
+          set -eu
+          d=$(mktemp -d)
+          /tmp/be bench fixtures/prompts.yaml --replay fixtures/prompts --out "$d" --include-text --html "$d/demo.html" --json > "$d/private.json"
+          grep -q charger "$d/demo.html"
+          jq -e '.models[0].passed == 2 and .models[1].passed == 4 and .models[1].improvements == 2' "$d/private.json"
+          if grep -q charger "$d"/run-*/summary.json; then exit 1; fi
+          /tmp/be ci fixtures/prompts.yaml --replay fixtures/prompts --out "$d/gate"
+          if grep -q charger "$d/gate/"*.*; then exit 1; fi
+          sed 's/Consider sarcasm/Ignore sarcasm/' fixtures/prompts.yaml > "$d/changed.yaml"
+          cp fixtures/reviews.csv "$d/"
+          code=0
+          /tmp/be ci "$d/changed.yaml" --replay fixtures/prompts --out "$d/stale" || code=$?
+          test "$code" -eq 2

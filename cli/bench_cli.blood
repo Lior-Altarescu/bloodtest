@@ -22,6 +22,7 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
     let online = false
     let offline = false
     let json = false
+    let include_text = false
     let root: str = ""
     let source: str = ""
     let output: str = ""
@@ -29,6 +30,7 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
     while i < args.len() {
         let arg = args[i]
         i += 1
+        if arg == "--include-text" && !history && !include_text { include_text = true; continue }
         if arg == "--json" && !json { json = true; continue }
         if arg == "--live" && !history && !online { online = true; continue }
         if arg == "--offline" && history && !offline { offline = true; continue }
@@ -41,6 +43,7 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
             i += 1
         } else { fail Problem.Detail { msg: "Unexpected option '$arg'. See bloodeval --help." } }
     }
+    if include_text && output.is_empty() && !json { fail .Arguments }
     if root.is_empty() { root = "recordings" }
     if !history && online == !source.is_empty() {
         fail Problem.Detail { msg: "Choose exactly one of --live or --replay DIR." }
@@ -49,9 +52,9 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
         fail Problem.Detail { msg: "Choose a separate .html output file." }
     }
     let raw = read(args[1])?
-    let s = parse_suite(raw, ".")?
+    let s = load_suite(raw, std.path.parent(args[1]) ?? ".")?
     if s.models.is_empty() { fail Problem.Detail { msg: "bench requires a models list in the suite." } }
-    let hash = fingerprint(raw)
+    let hash = revision(raw, s)
     let mode = if offline || !source.is_empty() { "replay" } else { "live" }
     let selected: str = ""
     let code: u8 = 0
@@ -72,6 +75,11 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
         }
         if runs.is_empty() { fail Problem.Detail { msg: "Could not reload the saved summary." } }
     }
+    if include_text {
+        let dir = if online { std.path.join(root, selected) } else { source.clone() }
+        let index = runs.len()-1
+        show_answers(mut runs[index], dir, s)?
+    }
     let latest = runs[runs.len()-1]
     if !output.is_empty() {
         let page = dashboard(runs)
@@ -88,7 +96,11 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
 
 priv fn live_clients(s: Suite) -> Vec<ai.Client> needs { std.sys.Env, std.sys.Stdio } fails { Problem } {
     let clients: Vec<ai.Client> = []
+    let calls = s.cases.len()
     for item in s.cases {
+        for a in item.spec.assertions {
+            if a.kind == "judge" || a.kind == "similarity" { calls += 1 }
+        }
         if item.spec.evidence.is_some() {
             fail Problem.Detail { msg: "Text generation cannot verify ledger actions. Use --replay with independent evidence." }
         }
@@ -99,6 +111,33 @@ priv fn live_clients(s: Suite) -> Vec<ai.Client> needs { std.sys.Env, std.sys.St
         }
         clients.push(client)
     }
-    std.sys.Stdio.eprintln("Sending ${s.cases.len() * s.models.len()} requests. Saving private inputs and answers.")
+    std.sys.Stdio.eprintln("Sending up to ${calls * s.models.len()} requests. Metrics exclude grading calls. Saving private inputs and answers.")
     clients
+}
+
+/// Add private text only to the requested export, after writing redacted history.
+priv fn show_answers(mut batch: Batch, dir: str, suite: Suite) needs { std.sys.Fs } fails { Problem } {
+    let remaining: u64 = 16_777_216
+    for m in 0..suite.models.len() {
+        let target = suite.models[m]
+        for i in 0..suite.cases.len() {
+            if batch.models[m].trials[i].status == "error" { continue }
+            let raw = read(std.path.join(dir, file_name(m,i)))?
+            let r = std.json.decode<Recording>(raw) catch { e => fail Problem.Format }
+            let c = suite.cases[i].spec.clone()
+            c.input = target.prompt.replace("{{input}}", c.input)
+            if measure(target,c,r).status != batch.models[m].trials[i].status { fail .Mismatch }
+            for j in 0..c.assertions.len() {
+                let rule = c.assertions[j]
+                if !rule.value.is_empty() && rule.value.len() <= 100 && rule.kind != "schema" {
+                    batch.models[m].trials[i].findings[j].detail.push(" · ${rule.value}")
+                }
+            }
+            let size = r.input.len() + r.reply.text.len()
+            if size > remaining { fail Problem.Detail { msg: "Private export exceeds 16 MiB." } }
+            remaining -= size
+            batch.models[m].trials[i].prompt = .Some(r.input.clone())
+            batch.models[m].trials[i].answer = .Some(r.reply.text.clone())
+        }
+    }
 }

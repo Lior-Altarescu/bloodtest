@@ -19,7 +19,6 @@ jobs:
           persist-credentials: false
       - name: Check new author and committer identities without logging addresses
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash .github/check-identity.sh
   workflow-audit:

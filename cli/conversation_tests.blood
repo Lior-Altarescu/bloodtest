@@ -3,7 +3,7 @@ namespace bloodtest
 test "existing case and assertion baselines keep the original dataset hash" {
     let s = parse_suite(PAIR,".")?
     s.cases[0].spec.assertions.push(Assertion {kind:"exact",value:"apple"})
-    // Recorded with the original CLI from 7b07ea7.
+    // Recorded with the original v0.5.0 CLI.
     let prior = "57841410dc01410ea6dc5bb4f3ab0077f189cee6f7f8829c29106ce739ca2dd0"
     assert dataset_revision(s)==prior
     s.cases[0].spec.conversation = true

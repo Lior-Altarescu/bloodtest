@@ -86,6 +86,11 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
     let s = load_suite(raw, std.path.parent(args[1]) ?? ".")?
     if s.models.is_empty() { fail Problem.Detail { msg: "bench requires a models list in the suite." } }
     let hash = revision(raw, s)
+    if (online || cached) && (std.sys.Env.var_non_empty("BLOODTEST_LOOPBACK_ONLY") ?? "")=="1" {
+        let url=std.sys.Env.var_non_empty("BLOODTEST_CHAT_URL") ?? ""
+        bind_local(mut s,url)?
+        hash=fingerprint("${hash}${fingerprint(url)}")
+    }
     if cached {
         let previous = read_history(root,hash,"live",s)?
         source = std.path.join(root,previous[previous.len()-1].run_id)

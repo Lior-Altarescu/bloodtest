@@ -1,8 +1,32 @@
 name: Offline checks
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '31 5 * * *'
 permissions:
   contents: read
 jobs:
+  workflow-audit:
+    name: Workflow security
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install verified zizmor
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://github.com/zizmorcore/zizmor/releases/download/v1.34.0/zizmor-x86_64-unknown-linux-gnu.tar.gz -o zizmor.tar.gz
+          echo '00033f081cb32597a3b65c1eb127d463fa2ea3a568ff3f0c0a0b7eeb4c0fed50  zizmor.tar.gz' | sha256sum -c -
+          tar -xzf zizmor.tar.gz zizmor
+      - name: Check workflows and pinned actions against published advisories
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          "$RUNNER_TEMP/zizmor" --no-progress --min-severity medium --format github .github/workflows action.yml .github/dependabot.yml
   secrets-scan:
     name: Secrets
     runs-on: ubuntu-24.04

@@ -200,7 +200,11 @@ pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
         try {
-            if needs_network(args) {
+            if needs_network(args) && (std.sys.Env.var_non_empty("BLOODTEST_LOOPBACK_ONLY") ?? "")=="1" {
+                if args[0]!="eval" && args[0]!="bench" { fail Problem.Arguments }
+                let policy=http.ClientFetchConfig {allow_http:true,allow_private_ips:true}
+                provide { tls.Unaudited, http.LiteralLookup, http.ClientFetch(policy) } { benchmark(args)? }
+            } else if needs_network(args) {
                 provide { tls.Unaudited, std.tasks.PoolTasks, http.DnsLookup, http.Client.Live } { run(args)? }
             } else {
                 provide { http.Client.Stub(http.ClientStubConfig.empty()) } { run(args)? }

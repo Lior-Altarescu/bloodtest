@@ -1,6 +1,7 @@
 namespace bloodtest
 
 priv struct Target {
+    pub endpoint_id: str = ""
     pub label: str = ""
     pub prompt: str = "{{input}}"
     pub provider: ai.Provider

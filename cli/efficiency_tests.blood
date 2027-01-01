@@ -1,5 +1,33 @@
 namespace bloodtest
 
+test "local runs require one numeric loopback endpoint and never reuse across ports" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let endpoint="http://127.0.0.1:18658/v1/chat/completions"
+        let s=parse_suite(PAIR.replace("openai","chat").replace("openrouter","chat"),".")?
+        let mixed=parse_suite(PAIR,".")?
+        assert (try bind_local(mut mixed,endpoint)).is_err()
+        for bad in ["localhost:80","127.0.0.1:0","127.0.0.1:99999","127.0.0.1:80@host","10.0.0.1:80","127.0.0.1:80/extra"] {
+            assert (try bind_local(mut s,"http://$bad/v1/chat/completions")).is_err()
+        }
+        bind_local(mut s,endpoint)?
+        let keys: Vec<ai.Client> = [ai.Client.chat_endpoint(endpoint,"")?,ai.Client.chat_endpoint(endpoint,"")?]
+        http.ClientStubCtrl.on_post("/v1/chat/completions",200,"{\"model\":\"demo\",\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"apple\"}}]}")
+        let b=run_matrix(s,"key","runs","",keys)?
+        let dir=std.path.join("runs",b.run_id)
+        assert plan(s,dir)?.reused==2
+        bind_local(mut s,endpoint.replace("18658","18659"))?
+        assert plan(s,dir)?.reused==0
+    }
+}
+
+test "large datasets allow ten thousand rows and reject the next one" {
+    let data="id,input,expected\n"
+    for i in 0..10000 { data.push("case$i,test,ok\n") }
+    assert examples(data,"large.csv")?.len()==10000
+    data.push("extra,test,ok\n")
+    assert (try examples(data,"large.csv")).is_err()
+}
+
 test "a changed model refreshes one of two calls and cached failures are regraded" {
     provide { std.sys.MemFs, std.sys.Clock.Test, http.Client.Stub(http.ClientStubConfig.empty()) } {
         std.sys.Clock.Test.set_step(std.time.Duration { ns: 1234000 })

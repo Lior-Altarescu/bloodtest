@@ -40,6 +40,24 @@ jobs:
           blood lint
           blood test
           blood build bloodtest.main -o /tmp/be
+      - name: Verify incremental plans and trial gates from a consumer directory
+        run: |
+          d=$(mktemp -d)
+          cp -R fixtures "$d/"
+          cd "$d"
+          /tmp/be diff fixtures/prompts.yaml --base fixtures/prompts --json | jq -e '.reused==8 and .avoided_nanos==324000'
+          sed -i 's/It broke after one use./It broke again./' fixtures/reviews.csv
+          /tmp/be diff fixtures/prompts.yaml --base fixtures/prompts --json | jq -e '.reused==6 and .fresh==["m1-c2.json","m2-c2.json"]'
+          /tmp/be capture fixtures/prompts/m1-c2.json --input 'Does this work?' --expect positive --out sample
+          /tmp/be validate sample/suite.yaml
+          cp -r fixtures/round1 trial-1
+          cp -r fixtures/round3 trial-2
+          /tmp/be eval fixtures/models.yaml --repeat 2 --replay . --min-reliability 0 --out runs --html trials.html
+          grep -q '/2 passed' trials.html
+          mv trial-2/m1-c1.json missing.json
+          code=0
+          /tmp/be eval fixtures/models.yaml --repeat 2 --replay . --min-reliability 0 --out errors || code=$?
+          test "$code" -eq 2
       - name: Confirm pass, regression and missing evidence
         run: |
           set -eu

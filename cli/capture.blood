@@ -1,0 +1,30 @@
+namespace bloodtest
+
+// Generate only a reviewed, synthetic reproduction. Never copy the original answer or metadata.
+priv struct Reproduction {
+    pub input: str
+    pub expected: str
+}
+
+priv fn capture_case(raw: str, safe: Reproduction, dir: str) needs { std.sys.Fs } fails { Problem } {
+    let input=safe.input
+    let expected=safe.expected
+    let r=std.json.decode<Recording>(raw) catch { e => fail Problem.Format }
+    if r.version!=1 || r.case_id.trim().is_empty() || r.input.trim().is_empty() || r.reply.text.trim().is_empty() ||
+        input.trim().is_empty() || expected.trim().is_empty() || expected.contains("{{") { fail .Format }
+    if r.reply.text.contains(expected) { fail Problem.Detail { msg:"This answer already contains the expected text." } }
+    let yaml="""
+        name: Captured regression
+        models:
+          - provider: openai
+            model: demo-model
+        cases:
+          - id: regression
+            input: ${std.json.encode(input)}
+            contains: ${std.json.encode(expected)}
+        """
+    let suite=parse_suite(yaml,".")?
+    if suite.cases[0].spec.input!=input || suite.cases[0].spec.contains!=expected { fail .Mismatch }
+    std.sys.Fs.create_dir_mode(dir,448) catch { e => fail Problem.Detail {msg:"Choose a new private directory."} }
+    write_data(std.path.join(dir,"suite.yaml"),yaml)?
+}

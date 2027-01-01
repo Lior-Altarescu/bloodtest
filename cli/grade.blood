@@ -50,8 +50,7 @@ priv struct Score {
     pub observed: Option<u64>
 }
 
-@derive(Copy)
-priv enum Problem { File, Format, Mismatch, Evidence, Arguments, Model { error: ai.Error } }
+priv enum Problem { Detail { msg: str }, File, Format, Mismatch, Evidence, Arguments, Model { error: ai.Error } }
 
 priv fn validate(c: Case) fails { Problem } {
     if c.id.trim().is_empty() || c.input.is_empty() || c.contains.is_empty() { fail .Format }

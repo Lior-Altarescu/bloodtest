@@ -1,0 +1,90 @@
+namespace bloodeval
+
+priv struct Entry {
+    pub spec: Case
+    pub title: str
+    pub baseline: str
+    pub candidate: str
+}
+
+priv struct Suite {
+    pub name: str
+    pub cases: Vec<Entry>
+}
+
+priv fn required(doc: yaml.Doc, node: yaml.NodeId, key: str, at: str) -> yaml.NodeId fails { Problem } {
+    let .Some(v) = doc.get(node, key) else { fail Problem.Detail { msg: "$at requires '$key'." } }
+    v
+}
+
+priv fn scalar(doc: yaml.Doc, node: yaml.NodeId, key: str, at: str) -> str fails { Problem } {
+    let v = required(doc, node, key, at)?
+    if doc.kind(v) == .Scalar && !doc.is_null(v) {
+        if doc.as_str(v) is .Some(s) {
+            if !s.trim().is_empty() { return s.clone() }
+        }
+    }
+    fail Problem.Detail { msg: "$at.$key must be a nonempty scalar." }
+}
+
+priv fn known(doc: yaml.Doc, node: yaml.NodeId, keys: Vec<str>, at: str) fails { Problem } {
+    if doc.kind(node) != .Map { fail Problem.Detail { msg: "$at must be a mapping." } }
+    let found: u64 = 0
+    for key in keys {
+        if doc.get(node, key) is .Some(_) { found += 1 }
+    }
+    if found != doc.pair_count(node) {
+        fail Problem.Detail { msg: "$at has unknown fields. Allowed fields are ${std.text.join(keys, ", ")}." }
+    }
+}
+
+priv fn recording_path(doc: yaml.Doc, node: yaml.NodeId, key: str, at: str, base: str) -> str fails { Problem } {
+    let path = scalar(doc, node, key, at)?
+    if path.starts_with("/") || path.contains("\\") || path.contains(":") || path.contains("\0") {
+        fail Problem.Detail { msg: "$at.$key needs a relative path with forward slashes." }
+    }
+    for segment in path.split("/") {
+        if segment == ".." { fail Problem.Detail { msg: "$at.$key cannot traverse parent directories." } }
+    }
+    std.path.join(base, path)
+}
+
+priv fn parse_suite(raw: str, base: str) -> Suite fails { Problem } {
+    let doc = yaml.parse_with(raw, yaml.Options {
+        allow_duplicate_keys: false, max_nodes: 40_000, max_depth: 12, max_decoded_bytes: 8_388_608
+    }) catch { e => fail Problem.Detail { msg: "YAML line ${e.line}, column ${e.col} — ${e.msg}" } }
+    let .Some(root) = doc.root_id() else { fail Problem.Detail { msg: "The suite is empty." } }
+    known(doc, root, ["name", "cases"], "suite")?
+    let name = scalar(doc, root, "name", "suite")?
+    let items = required(doc, root, "cases", "suite")?
+    let n = doc.child_count(items)
+    if doc.kind(items) != .Seq || n == 0 || n > 1000 {
+        fail Problem.Detail { msg: "cases must list 1 to 1000 comparisons." }
+    }
+    let cases: Vec<Entry> = []
+    let ids: Map<str, bool> = Map.new()
+    for i in 0..n {
+        let .Some(node) = doc.at(items, i) else { fail .Format }
+        let at = "case ${i + 1}"
+        known(doc, node, ["id", "title", "input", "contains", "baseline", "candidate", "evidence"], at)?
+        let id = scalar(doc, node, "id", at)?
+        if ids.contains(id) { fail Problem.Detail { msg: "Duplicate case ID '$id'." } }
+        ids.insert(id.clone(), true)
+        let title = if doc.get(node, "title") is .Some(_) { scalar(doc, node, "title", at)? } else { id.clone() }
+        let input = scalar(doc, node, "input", at)?
+        let contains = scalar(doc, node, "contains", at)?
+        let evidence: Option<Rule> = .None
+        if doc.get(node, "evidence") is .Some(r) {
+            let loc = "$at.evidence"
+            known(doc, r, ["source", "action", "order", "count"], loc)?
+            let v = required(doc, r, "count", loc)?
+            let .Some(count) = doc.as_u64(v) else { fail Problem.Detail { msg: "$loc.count must be a nonnegative integer." } }
+            evidence = .Some(Rule { source: scalar(doc, r, "source", loc)?, action: scalar(doc, r, "action", loc)?,
+                order: scalar(doc, r, "order", loc)?, count })
+        }
+        let baseline = recording_path(doc, node, "baseline", at, base)?
+        let candidate = recording_path(doc, node, "candidate", at, base)?
+        cases.push(Entry { spec: Case { id, input, contains, evidence }, title, baseline, candidate })
+    }
+    Suite { name, cases }
+}

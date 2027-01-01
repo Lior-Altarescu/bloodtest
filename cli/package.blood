@@ -2,6 +2,8 @@ Package {
     name: "bloodeval"
     entry: "bloodeval.main"
     deps: [
+        Dep { name: "yaml", source: .Blood }
+        Dep { name: "html", source: .Blood }
         Dep { name: "ai", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "tls", source: .Blood, caps: [.Fs] }

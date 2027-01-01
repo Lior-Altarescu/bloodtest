@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "case_id": "return",
+  "input": "Explain the return window",
+  "provider": "openai",
+  "reply": {
+    "model": "support-v1",
+    "text": "Returns accepted for 30 days.",
+    "usage": {
+      "input_tokens": 30,
+      "output_tokens": 16,
+      "total_tokens": 46
+    }
+  }
+}

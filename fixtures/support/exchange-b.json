@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "case_id": "exchange",
+  "input": "Can I swap sizes?",
+  "provider": "openrouter",
+  "reply": {
+    "model": "support-v2",
+    "text": "We offer a size exchange.",
+    "usage": {
+      "input_tokens": 38,
+      "output_tokens": 25,
+      "total_tokens": 63
+    }
+  }
+}

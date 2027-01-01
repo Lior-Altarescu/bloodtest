@@ -4,7 +4,7 @@ Catch an agent that says “I refunded your order” after issuing **two refunds
 
 This experimental workspace contains the `bloodeval` CLI and [ai](ai), a reusable Responses API client for OpenAI and OpenRouter. Application code and tests are written in [Anomaly Blood](https://github.com/anomalyco/blood). The only external packages are from the official Blood repository. The package lock records their revisions.
 
-## Try the regression in under a minute after setup
+## Build and try the CLI
 
 Use Blood 0.0.28 on Linux x86-64 with Clang 18. The [workflow](.github/workflows/check.yml) pins the compiler archive checksum. From this directory run
 
@@ -26,7 +26,49 @@ The comparison intentionally exits **1**. All examples use synthetic fixtures. P
 | duplicate.json | Yes | 2 | Fail, regression |
 | No ledger attached | Yes | Unknown | Evidence error |
 
-The CLI writes JSON scores to stdout and errors to stderr. Exit **0** means the candidate passed, **1** means it failed, and **2** means the case could not be evaluated. A regression is specifically a passing baseline followed by a failing candidate. An already failing candidate still fails CI.
+The single-case CLI writes JSON scores to stdout and errors to stderr. Exit **0** means the candidate passed, **1** means it failed, and **2** means the case could not be evaluated. A regression is specifically a passing baseline followed by a failing candidate. An already failing candidate still fails CI.
+
+## Compare a YAML suite
+
+After building, try the [eight-case support suite](fixtures/support.yaml). The responses, provider labels and ledger events in the demo are synthetic. No keys or network calls are needed.
+
+```sh
+./bloodeval validate fixtures/support.yaml
+./bloodeval list fixtures/support.yaml
+./bloodeval run fixtures/support.yaml --case cancel
+./bloodeval run fixtures/support.yaml --html report.html --include-text
+```
+
+The full suite deliberately returns **1** after writing the report. Passes fall from 7/8 to 6/8. A duplicate refund and a missed delivery date are regressions, while the cancellation response improves. Open the HTML locally. Select **Needs attention** to isolate failures, then expand a case to compare the evidence. The report is a single file with no JavaScript, remote fonts, scripts or other network dependencies.
+
+![Customer support run with the duplicate refund expanded](docs/comparison.png)
+
+### Write a suite
+
+Save this beside `good.json` and `duplicate.json` in the fixtures directory.
+
+```yaml
+name: Refund checks
+cases:
+  - id: refund-123
+    title: Refund issued once
+    input: Refund order 123
+    contains: refunded
+    baseline: good.json
+    candidate: duplicate.json
+    evidence:
+      source: ledger
+      action: refund_committed
+      order: "123"
+      count: 1
+```
+
+- Each case needs a unique ID, exact input, nonempty case-sensitive substring, and two recording paths. Title and evidence are optional. When evidence is present, provide all four fields. Quote order IDs and use an unsigned integer for count.
+- Paths resolve relative to the suite directory. Use forward slashes without parent segments. Run suites from trusted sources only. Relative path checks do not isolate symlinks. Reports are written relative to the working directory and replace an existing destination.
+- Use one YAML document, plain mappings and lists, with 1–1,000 cases. Duplicate keys and unknown fields are invalid. Validation checks the definition only. Running loads both recordings, continues through errors and reports each affected case.
+- `--case ID` selects an exact ID. Unknown IDs exit 2. `--json` writes machine-readable results to stdout and can be combined with `--html report.html`. Save messages go to stderr.
+- Output excludes prompts and answers by default. Titles, IDs, provider and model names remain visible. **--include-text** adds raw answers to both JSON and HTML when requested, up to 16 MiB combined. Use it only with data safe to disclose.
+- The terminal, JSON and HTML all compare pass/fail outcomes. An answer change alone is not a regression. The suite exits 2 for any error, otherwise 1 for any failed candidate and 0 when all candidates pass. Pass rates divide by all selected cases.
 
 ## Save and replay a provider response offline
 

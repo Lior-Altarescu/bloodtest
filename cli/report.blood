@@ -1,0 +1,190 @@
+namespace bloodeval
+
+priv const STYLE: str = """
+    *{box-sizing:border-box}
+    :root{--ink:#192337;--dim:#596579;--line:#e0e4e9;--teal:#007864;--red:#b83236;--blue:#4b55b7}
+    body{margin:0;background:#f5f6f8;color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+    main,header>div{width:min(1100px,92%);margin:auto}
+    header{background:white;border-bottom:1px solid var(--line)}
+    header>div,.brand,.heading,.align,.tabs,.section,.toggle{display:flex;align-items:center}
+    header>div,.heading,.align,.section{justify-content:space-between;gap:16px}
+    header>div{height:68px}
+    .brand{font-size:20px;letter-spacing:-.7px;font-weight:750;gap:10px}
+    .brand svg{width:32px;height:32px}
+    header small,footer,small,.muted{color:var(--dim)}
+    header small{font-size:13px}
+    main{padding:36px 0}
+    .overline,.cols,.meta{font-size:11px;letter-spacing:1.35px;text-transform:uppercase;font-weight:700}
+    .overline{color:var(--blue)}
+    h1{margin:4px 0 0;font-size:clamp(27px,4vw,38px);line-height:1.17;letter-spacing:-1.4px;overflow-wrap:anywhere}
+    h2{font-size:20px;letter-spacing:-.6px;margin:0}
+    .pill{display:inline-flex;align-items:center;gap:7px;font-weight:650;border-radius:30px;font-size:12px;padding:5px 11px;white-space:nowrap}
+    .pill:before{content:'';height:7px;width:7px;border-radius:50%;background:currentColor}
+    .passed,.improved{background:#def5ec;color:#096854}
+    .improved{background:#e6eaff;color:#3d48a8}
+    .regression,.failed{background:#ffebea;color:var(--red)}
+    .error{background:#fff0cd;color:#8b5108}
+    .hero{margin:25px 0 34px;display:grid;grid-template-columns:1.25fr 1fr;background:#19263e;color:#fff;border-radius:18px;padding:29px 34px;gap:42px}
+    .meta{color:#bdcbe0}
+    .big{font-size:44px;letter-spacing:-1.8px;font-weight:650;line-height:1.25;margin:6px 0 15px}
+    .change{font-size:14px;color:#ffaca2;letter-spacing:0;margin-left:13px;font-weight:600}
+    .positive{color:#6ee5c5}
+    .track{display:grid;grid-template-columns:82px 1fr 60px;gap:15px;align-items:center;font-size:14px;margin-top:10px;color:#deE6f5}
+    .track strong{text-align:right;color:#fff}
+    .bar{height:10px;border-radius:4px;background:#394661;overflow:hidden}
+    .bar i{display:block;height:100%;background:#a7b6d5;border-radius:4px}
+    .track:last-child i{background:#50dbc1}
+    .tiles{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:#43506a;border:1px solid #43506a;border-radius:12px;overflow:hidden}
+    .tile{padding:14px 20px;background:#22314c;font-size:13px;color:#d5deee}
+    .tile b{display:block;font-size:25px;line-height:1.25;margin-bottom:3px;color:white}
+    .tile b.bad{color:#ffafa5}
+    .tile b.good{color:#70e5cb}
+    .section{margin-bottom:14px;flex-wrap:wrap}
+    .tabs{gap:4px;flex-wrap:wrap}
+    input{position:absolute;opacity:0;width:1px;height:1px}
+    label{cursor:pointer;padding:6px 12px;border-radius:7px;color:#4d596e;font-weight:600;font-size:13px}
+    label:hover{background:#e4e7ed}
+    input:checked+label{background:#24334e;color:white}
+    input:focus-visible+label,summary:focus-visible{outline:3px solid #7684f6}
+    main:has(#issues:checked) details:not(.problem),main:has(#wins:checked) details:not(.win){display:none}
+    main:has(#issues:checked) .list:not(:has(.problem)):after,main:has(#wins:checked) .list:not(:has(.win)):after{content:'No matching cases';display:block;padding:24px;color:var(--dim)}
+    .list{background:white;border-radius:14px;overflow:hidden;border:1px solid #dce1e8}
+    .grid{display:grid;grid-template-columns:minmax(0,2fr) 1fr 1fr 134px 16px;gap:16px;align-items:center;padding:15px 23px}
+    .cols{background:#eff1f5;color:#56657b;padding-block:12px}
+    details{border-top:1px solid var(--line)}
+    summary{cursor:pointer;list-style:none;font-size:14px}
+    summary::-webkit-details-marker{display:none}
+    summary:hover,details[open] summary{background:#f9fafe}
+    .title{font-weight:650;overflow-wrap:anywhere}
+    .title small{font:12px ui-monospace,monospace;display:block;margin-top:3px}
+    .check{color:var(--teal);font-weight:650}
+    .miss{color:var(--red);font-weight:650}
+    .toggle{justify-content:center;font-size:19px;color:var(--dim)}
+    details[open] .toggle{transform:rotate(180deg)}
+    .detail{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:0 23px 20px;background:#f9fafe}
+    .side{border:1px solid var(--line);border-radius:10px;background:white;padding:16px;overflow-wrap:anywhere}
+    .side .meta{color:var(--dim)}
+    .side strong{display:block;margin:6px 0}
+    .side blockquote{margin:12px 0;padding:9px 12px;border-left:3px solid #a1aec8;background:#f5f7fa;white-space:pre-wrap}.side p{margin:6px 0;font-size:14px}
+    footer{margin-top:18px;font-size:12px}
+    @media(max-width:760px){
+    .hero{grid-template-columns:1fr;padding:20px;gap:22px}
+    .tiles{grid-template-columns:1fr 1fr}
+    .tile{padding:10px 14px}
+    .heading{align-items:flex-start;flex-direction:column;gap:10px}
+    .detail{grid-template-columns:1fr;padding:0 12px 14px}
+    .grid{grid-template-columns:1fr auto 14px;gap:8px;padding-inline:14px}
+    .cols{display:none}
+    .title{grid-column:1/4}
+    .grid .state{grid-row:2;grid-column:1}
+    .grid .toggle{grid-row:2;grid-column:3}
+    .grid .left,.grid .right{font-size:12px;grid-row:3}
+    .left:before{content:'Base  ';color:var(--dim)}
+    .right:before{content:'New  ';color:var(--dim)}
+    header small{font-size:11px}
+    main{padding:24px 0}
+    }
+    @media print{.tabs,.toggle{display:none}body{background:white}details{break-inside:avoid}.hero{print-color-adjust:exact}}
+    """
+
+priv fn mark(s: Side) -> str {
+    if s.score is .Some(score) {
+        if score.passed { return "<span class=check>✓ Pass</span>" }
+        return "<span class=miss>× Fail</span>"
+    }
+    "<span class=miss>! Error</span>"
+}
+
+priv fn panel(s: Side, label: str) -> str {
+    let out = "<section class=side><div class=meta>$label</div>"
+    if s.score is .Some(score) {
+        out.push("<strong>${html.escape_text(score.model)} · ${html.escape_text(score.provider)}</strong>")
+        if s.text is .Some(reply) { out.push("<blockquote>${html.escape_text(reply)}</blockquote>") }
+        if score.text_match {
+            out.push("<p class=check>✓ Required text found</p>")
+        } else {
+            out.push("<p class=miss>× Required text missing</p>")
+        }
+        if score.expected is .Some(wanted) {
+            if score.observed is .Some(seen) {
+                let css = if wanted == seen { "check" } else { "miss" }
+                out.push("<p class=$css>Ledger events · expected $wanted, observed $seen</p>")
+            }
+        }
+        if score.usage is .Some(u) {
+            out.push("<small>${u.total_tokens} tokens · ${u.input_tokens} in / ${u.output_tokens} out</small>")
+        }
+    } else {
+        out.push("<p class=miss>${html.escape_text(s.error)}</p>")
+    }
+    out.push("</section>")
+    out
+}
+
+priv fn tile(value: u64, label: str, css: str) -> str {
+    "<div class=tile><b class=$css>$value</b>$label</div>"
+}
+
+priv fn track(label: str, n: u64, total: u64) -> str {
+    let pct = n * 1000 / total
+    "<div class=track>$label<div class=bar><i style='width:${pct / 10}.${pct % 10}%'></i></div><strong>$n / $total</strong></div>"
+}
+
+priv fn render(r: Report) -> str {
+    let name = html.escape_text(r.name)
+    let code = verdict(r)
+    let state = if code == 2 { "error" } else if code == 1 { "failed" } else { "passed" }
+    let verdict_label = if code == 2 { "Evidence incomplete" } else if code == 1 { "Checks failed" } else { "All checks passed" }
+    let out = """
+        <!doctype html><html lang="en"><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+        <title>$name · BloodEval</title><style>$STYLE</style></head><body>
+        <header><div><div class=brand><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#df414f"/><path d="M4 17h6l4-10 4 18 4-11 2 3h4" fill="none" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg>BloodEval</div><small>Evaluation report &nbsp; / &nbsp; Offline replay</small></div></header>
+        <main><div class=heading><div><div class=overline>Suite comparison</div><h1>$name</h1></div><span class="pill $state">$verdict_label</span></div>
+        <section class=hero><div><div class=meta>Candidate pass rate</div>
+        """
+    let rate = (r.candidate_passed * 1000 + r.total / 2) / r.total
+    let prev = (r.baseline_passed * 1000 + r.total / 2) / r.total
+    let change = if rate >= prev { rate - prev } else { prev - rate }
+    let sign = if rate < prev { "−" } else if rate > prev { "+" } else { "" }
+    let tone = if rate < prev { "negative" } else { "positive" }
+    out.push("<div class=big>${rate/10}.${rate%10}%<span class='change $tone'>$sign${change/10}.${change%10} pp vs baseline</span></div>")
+    out.push(track("Baseline", r.baseline_passed, r.total))
+    out.push(track("Candidate", r.candidate_passed, r.total))
+    out.push("</div><div class=tiles>")
+    out.push(tile(r.total, "Cases", "plain"))
+    out.push(tile(r.regressions, "Regressions", "bad"))
+    out.push(tile(r.improvements, "Improvements", "good"))
+    out.push(tile(r.errors, "Errors", "plain"))
+    out.push("""
+        </div></section><div class=section><h2>Case results</h2><div class=tabs>
+        <input type=radio id=all name=view checked><label for=all>All cases</label>
+        <input type=radio id=issues name=view><label for=issues>Needs attention</label>
+        <input type=radio id=wins name=view><label for=wins>Improved</label></div></div>
+        <div class=list><div class="grid cols"><span>Case</span><span>Baseline</span><span>Candidate</span><span>Outcome</span></div>
+        """)
+    let expanded = false
+    for row in r.rows {
+        let group = match row.status { "passed" => "ok", "improved" => "win", _ => "problem" }
+        let label = match row.status {
+            "passed" => "Stable"
+            "improved" => "Improved"
+            "regression" => "Regression"
+            "failed" => "Still failing"
+            _ => "Error"
+        }
+        let open = if group == "problem" && !expanded { "open" } else { "" }
+        if !open.is_empty() { expanded = true }
+        let title = html.escape_text(row.title)
+        let id = if row.title == row.id { "" } else { "<small>${html.escape_text(row.id)}</small>" }
+        out.push("<details class=$group $open><summary class=grid><span class=title>$title$id</span>")
+        out.push("<span class=left>${mark(row.baseline)}</span><span class=right>${mark(row.candidate)}</span>")
+        out.push("<span class=state><span class='pill ${row.status}'>$label</span></span><span class=toggle>⌄</span></summary><div class=detail>")
+        out.push(panel(row.baseline, "Baseline"))
+        out.push(panel(row.candidate, "Candidate"))
+        out.push("</div></details>")
+    }
+    out.push("</div><footer>Pass rates include all selected cases. Errors are not passes. Open any case to inspect its checks and token usage.</footer></main></body></html>")
+    out
+}

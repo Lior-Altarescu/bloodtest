@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "case_id": "tracking",
+  "input": "How do I track an order?",
+  "provider": "openai",
+  "reply": {
+    "model": "support-v1",
+    "text": "Check your email.",
+    "usage": {
+      "input_tokens": 39,
+      "output_tokens": 24,
+      "total_tokens": 63
+    }
+  }
+}

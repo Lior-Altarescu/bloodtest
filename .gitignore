@@ -8,3 +8,4 @@ recordings/
 *.o
 *.exe
 *.log
+/report.html

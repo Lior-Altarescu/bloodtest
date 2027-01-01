@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "case_id": "return",
+  "input": "Explain the return window",
+  "provider": "openrouter",
+  "reply": {
+    "model": "support-v2",
+    "text": "You have 30 days.",
+    "usage": {
+      "input_tokens": 32,
+      "output_tokens": 24,
+      "total_tokens": 56
+    }
+  }
+}

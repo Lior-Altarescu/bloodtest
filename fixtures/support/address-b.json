@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "case_id": "address",
+  "input": "Can I change my address?",
+  "provider": "openrouter",
+  "reply": {
+    "model": "support-v2",
+    "text": "Changes are possible until dispatch.",
+    "usage": {
+      "input_tokens": 35,
+      "output_tokens": 18,
+      "total_tokens": 53
+    }
+  }
+}

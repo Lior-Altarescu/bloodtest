@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "case_id": "cancel",
+  "input": "Cancel order 234",
+  "provider": "openai",
+  "reply": {
+    "model": "support-v1",
+    "text": "Your order is on hold.",
+    "usage": {
+      "input_tokens": 24,
+      "output_tokens": 15,
+      "total_tokens": 39
+    }
+  }
+}

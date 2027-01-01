@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "case_id": "delivery",
+  "input": "When will my order arrive?",
+  "provider": "openrouter",
+  "reply": {
+    "model": "support-v2",
+    "text": "Tomorrow.",
+    "usage": {
+      "input_tokens": 23,
+      "output_tokens": 16,
+      "total_tokens": 39
+    }
+  }
+}

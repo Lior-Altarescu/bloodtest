@@ -38,3 +38,15 @@ jobs:
           check_exit 2 replay fixtures/refund.json /tmp/imported.json
           check_exit 2 record fixtures/text.json openai test /tmp/unused
           check_exit 2 record fixtures/text.json openrouter test /tmp/unused
+      - name: Run YAML comparisons and verify reporting
+        run: |
+          set -eu
+          check_exit() { want=$1; shift; actual=0; /tmp/be "$@" || actual=$?; echo "exit $actual (expected $want)"; test "$actual" -eq "$want"; }
+          check_exit 0 validate fixtures/support.yaml
+          check_exit 0 list fixtures/support.yaml
+          check_exit 1 run fixtures/support.yaml --html /tmp/report.html --include-text --json
+          test -s /tmp/report.html
+          check_exit 0 run fixtures/support.yaml --case cancel
+          check_exit 2 run fixtures/support.yaml --case typo
+          check_exit 2 run fixtures/support.yaml --html
+          check_exit 2 run fixtures/support.yaml --json --json

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "case_id": "billing",
+  "input": "Send my invoice",
+  "provider": "openai",
+  "reply": {
+    "model": "support-v1",
+    "text": "Invoice sent.",
+    "usage": {
+      "input_tokens": 27,
+      "output_tokens": 22,
+      "total_tokens": 49
+    }
+  }
+}

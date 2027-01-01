@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "case_id": "address",
+  "input": "Can I change my address?",
+  "provider": "openai",
+  "reply": {
+    "model": "support-v1",
+    "text": "Yes, before dispatch.",
+    "usage": {
+      "input_tokens": 33,
+      "output_tokens": 23,
+      "total_tokens": 56
+    }
+  }
+}

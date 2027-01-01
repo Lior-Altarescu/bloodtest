@@ -1,12 +1,79 @@
 namespace bloodeval
 
 priv const HELP: str = """
-    bloodeval replay CASE RECORDING
-    bloodeval compare CASE BASELINE CANDIDATE
-    bloodeval import CASE PROVIDER RAW_RESPONSE OUT
-    bloodeval record CASE PROVIDER MODEL OUT
-    Provider is openai or openrouter. Only record uses the network.
+    BloodEval   /   Compare AI responses and verify their side effects
+
+    Suites
+      run SUITE.yaml [--case ID] [--json] [--html FILE.html] [--include-text]
+      list SUITE.yaml             Show case IDs and titles
+      validate SUITE.yaml         Check YAML and rules without opening recordings
+
+    Individual JSON cases
+      replay CASE RECORDING
+      compare CASE BASELINE CANDIDATE
+      import CASE PROVIDER RAW_RESPONSE OUT
+      record CASE PROVIDER MODEL OUT
+
+    Try  bloodeval run fixtures/support.yaml --html report.html
+    Only record calls a provider (openai or openrouter).
+    Exit 0  pass     1  failed check     2  invalid input or missing evidence
     """
+
+priv fn suite_command(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { Problem } {
+    if args.len() < 2 { fail Problem.Detail { msg: "Expected a YAML suite. Try bloodeval run fixtures/support.yaml" } }
+    let path = args[1]
+    let json = false
+    let include_text = false
+    let filter: str = ""
+    let output: str = ""
+    let i: u64 = 2
+    while i < args.len() {
+        let flag = args[i]
+        i += 1
+        if args[0] != "run" { fail Problem.Detail { msg: "Only run accepts options." } }
+        if flag == "--include-text" && !include_text { include_text = true; continue }
+        if flag == "--json" && !json { json = true; continue }
+        if (flag == "--case" && filter.is_empty()) || (flag == "--html" && output.is_empty()) {
+            if i == args.len() || args[i].starts_with("--") || args[i].trim().is_empty() {
+                fail Problem.Detail { msg: "Expected a value after $flag." }
+            }
+            if flag == "--case" { filter = args[i].clone() } else { output = args[i].clone() }
+            i += 1
+        } else { fail Problem.Detail { msg: "Unknown or repeated option '$flag'. See bloodeval run --help." } }
+    }
+    if !output.is_empty() && (!output.ends_with(".html") || std.path.normalize(output) == std.path.normalize(path)) {
+        fail Problem.Detail { msg: "Choose a distinct .html file for the report." }
+    }
+    if include_text && !json && output.is_empty() {
+        fail Problem.Detail { msg: "--include-text requires --html or --json." }
+    }
+    let raw = read(path) catch { e => fail Problem.Detail { msg: "Cannot read UTF-8 suite '$path' (8 MiB limit)." } }
+    let suite = parse_suite(raw, std.path.parent(path) ?? ".")?
+    if args[0] == "validate" {
+        emit("Valid  ·  ${suite.name}  ·  ${suite.cases.len()} cases")?
+        return 0
+    }
+    if args[0] == "list" {
+        for item in suite.cases { emit("${item.spec.id}  ${item.title}")? }
+        return 0
+    }
+    if !output.is_empty() {
+        for item in suite.cases {
+            let dest = std.path.normalize(output)
+            if dest == std.path.normalize(item.baseline) || dest == std.path.normalize(item.candidate) {
+                fail Problem.Detail { msg: "The report would replace a recording." }
+            }
+        }
+    }
+    let result = evaluate(suite, filter, include_text)?
+    if !output.is_empty() {
+        let page = render(result)
+        std.sys.Fs.write_atomic(output, page) catch { e => fail Problem.Detail { msg: "Cannot write report '$output'." } }
+        std.sys.Stdio.eprintln("Report saved to $output")
+    }
+    if json { emit(std.json.encode(result))? } else { emit(terminal(result))? }
+    verdict(result)
+}
 
 priv fn read(path: str) -> str needs { std.sys.Fs } fails { Problem } {
     let bytes = std.sys.Fs.read_regular_bounded(path, 8_388_608) catch { e => fail Problem.File }
@@ -34,16 +101,18 @@ priv struct Comparison {
 }
 
 priv fn run(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fails { Problem } {
-    if args.len() == 0 || args[0] == "--help" {
+    if args.len() == 0 || args[0] == "--help" || args[0] == "-h" || (args.len() == 2 && args[1] == "--help") {
         emit(HELP)?
         return 0
     }
     let command = args[0]
+    if command == "run" || command == "list" || command == "validate" { return suite_command(args)? }
+    if command == "--version" { emit("BloodEval 0.2.0-dev")?; return 0 }
     let n: u64 = match command {
         "replay" => 3
         "compare" => 4
         "record" | "import" => 5
-        _ => fail .Arguments
+        _ => fail Problem.Detail { msg: "Unknown command '$command'. See bloodeval --help." }
     }
     if args.len() != n { fail .Arguments }
     let raw_case = read(args[1])?
@@ -100,6 +169,7 @@ pub fn main() -> u8 {
             }
         } catch { e => {
             let msg = match e {
+                .Detail { msg } => msg.clone()
                 .Arguments => HELP
                 .Format => "Invalid case or recording."
                 .File => "Cannot read or write file (8 MiB read limit)."
@@ -107,7 +177,7 @@ pub fn main() -> u8 {
                 .Evidence => "Missing or ambiguous evidence. Check the source and event IDs."
                 .Model { error } => "Provider error: ${std.text.show(error)}"
             }
-            std.sys.Stdio.eprintln(msg)
+            std.sys.Stdio.eprintln("error · $msg")
             2
         } }
     }

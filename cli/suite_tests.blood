@@ -1,0 +1,74 @@
+namespace bloodeval
+
+priv const SMALL: str = """
+    name: "<demo>"
+    cases:
+      - id: id
+        title: "Refund 🌍"
+        input: prompt
+        contains: refunded
+        baseline: a.json
+        candidate: b.json
+        evidence: {source: ledger, action: commit, order: "123", count: 1}
+    """
+
+test "YAML preserves Unicode, nested evidence and suite-relative paths" {
+    let s = parse_suite(SMALL, "specs")?
+    assert s.cases.len() == 1
+    assert s.cases[0].baseline == std.path.join("specs", "a.json")
+    assert s.cases[0].title == "Refund 🌍"
+    assert grade(s.cases[0].spec, sample([event("a", "123")]))?.passed
+}
+
+test "reject malformed or ambiguous YAML and path escapes" {
+    assert (try parse_suite("name: [", ".")).is_err()
+    assert (try parse_suite("name: sample\ncases: []", ".")).is_err()
+    for bad in [SMALL.replace("id: id", "id: one, id: two"),
+        SMALL.replace("id: id", "id: id\n    id: duplicate"),
+        SMALL.replace("count: 1", "count: -1"),
+        SMALL.replace("contains:", "containz:"),
+        SMALL.replace("b.json", "../secret.json"),
+        SMALL.replace("b.json", "/private.json"),
+        SMALL.replace("candidate: b.json", "candidate: null")] {
+        assert (try parse_suite(bad, ".")).is_err()
+    }
+    let twice = SMALL.clone()
+    twice.push("\n  - id: id\n    input: hi\n    contains: hi\n    baseline: a\n    candidate: b\n")
+    assert (try parse_suite(twice, ".")).is_err()
+}
+
+test "evidence regressions are distinct from incomplete comparisons" {
+    provide { std.sys.MemFs } {
+        let s = parse_suite(SMALL, ".")?
+        std.sys.Fs.write_atomic("a.json", std.json.encode(sample([event("a", "123")])))?
+        let missing = evaluate(s, "", false)?
+        assert missing.errors == 1 && missing.regressions == 0 && verdict(missing) == 2
+        std.sys.Fs.write_atomic("b.json", std.json.encode(sample([])))?
+        let fail_run = evaluate(s, "id", false)?
+        assert verdict(fail_run) == 1 && fail_run.regressions == 1
+        assert fail_run.rows[0].status == "regression"
+        assert (try evaluate(s, "typo", false)).is_err()
+        std.sys.Fs.write_atomic("a.json", std.json.encode(sample([])))?
+        assert evaluate(s, "", false)?.rows[0].status == "failed"
+        std.sys.Fs.write_atomic("b.json", std.json.encode(sample([event("b", "123")])))?
+        let fixed = evaluate(s, "", false)?
+        assert fixed.improvements == 1 && verdict(fixed) == 0
+    }
+}
+
+test "reports escape untrusted text and omit private answers by default" {
+    provide { std.sys.MemFs } {
+        let s = parse_suite(SMALL, ".")?
+        let r = sample([event("a", "123")])
+        r.reply.text = "<script>private</script> refunded"
+        for file in ["a.json", "b.json"] { std.sys.Fs.write_atomic(file, std.json.encode(r))? }
+        let result = evaluate(s, "", false)?
+        assert verdict(result) == 0 && result.candidate_passed == 1
+        assert !render(result).contains("private")
+        assert !std.json.encode(result).contains("private")
+        let page = render(evaluate(s, "", true)?)
+        assert page.contains("&lt;demo&gt;")
+        assert page.contains("&lt;script&gt;private")
+        assert !page.contains("<script>")
+    }
+}

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "case_id": "tracking",
+  "input": "How do I track an order?",
+  "provider": "openrouter",
+  "reply": {
+    "model": "support-v2",
+    "text": "Tracking is in your email.",
+    "usage": {
+      "input_tokens": 41,
+      "output_tokens": 19,
+      "total_tokens": 60
+    }
+  }
+}

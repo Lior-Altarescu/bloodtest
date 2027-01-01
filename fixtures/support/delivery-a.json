@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "case_id": "delivery",
+  "input": "When will my order arrive?",
+  "provider": "openai",
+  "reply": {
+    "model": "support-v1",
+    "text": "Expected Friday.",
+    "usage": {
+      "input_tokens": 21,
+      "output_tokens": 21,
+      "total_tokens": 42
+    }
+  }
+}

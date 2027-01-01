@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "case_id": "exchange",
+  "input": "Can I swap sizes?",
+  "provider": "openai",
+  "reply": {
+    "model": "support-v1",
+    "text": "You can exchange sizes.",
+    "usage": {
+      "input_tokens": 36,
+      "output_tokens": 17,
+      "total_tokens": 53
+    }
+  }
+}

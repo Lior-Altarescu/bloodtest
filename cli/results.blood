@@ -1,0 +1,120 @@
+namespace bloodeval
+
+@derive(std.Json)
+priv struct Side {
+    pub score: Option<Score> = .None
+    pub text: Option<str> = .None
+    pub error: str = ""
+}
+
+@derive(std.Json)
+priv struct Row {
+    pub id: str
+    pub title: str
+    pub baseline: Side
+    pub candidate: Side
+    pub status: str
+}
+
+@derive(std.Json)
+priv struct Report {
+    pub name: str
+    pub rows: Vec<Row>
+    pub total: u64 = 0
+    pub baseline_passed: u64 = 0
+    pub candidate_passed: u64 = 0
+    pub regressions: u64 = 0
+    pub improvements: u64 = 0
+    pub failures: u64 = 0
+    pub errors: u64 = 0
+}
+
+priv fn inspect(c: Case, path: str, include_text: bool) -> Side needs { std.sys.Fs } {
+    try {
+        let raw = read(path)?
+        let recording = std.json.decode<Recording>(raw) catch { e => fail Problem.Format }
+        let score = grade(c, recording)?
+        let text: Option<str> = if include_text { .Some(recording.reply.text.clone()) } else { .None }
+        Side { score: .Some(score), text }
+    } catch { err => {
+        let reason = match err {
+            .File => "Recording unreadable or over 8 MiB"
+            .Mismatch => "Case ID, input or version mismatch"
+            .Evidence => "Missing or ambiguous ledger evidence"
+            _ => "Invalid recording"
+        }
+        Side { error: reason }
+    } }
+}
+
+priv fn text_bytes(side: Side) -> u64 {
+    if side.text is .Some(t) { return t.len() }
+    0
+}
+
+priv fn classify(a: Side, b: Side) -> str {
+    let .Some(left) = a.score else { return "error" }
+    let .Some(right) = b.score else { return "error" }
+    if left.passed && !right.passed { return "regression" }
+    if !left.passed && right.passed { return "improved" }
+    if right.passed { "passed" } else { "failed" }
+}
+
+priv fn evaluate(s: Suite, filter: str, include_text: bool) -> Report needs { std.sys.Fs } fails { Problem } {
+    let out = Report { name: s.name.clone(), rows: [] }
+    let remaining: u64 = 16_777_216
+    for entry in s.cases {
+        if !filter.is_empty() && entry.spec.id != filter { continue }
+        let baseline = inspect(entry.spec, entry.baseline, include_text)
+        let candidate = inspect(entry.spec, entry.candidate, include_text)
+        let size = text_bytes(baseline) + text_bytes(candidate)
+        if size > remaining { fail Problem.Detail { msg: "Responses exceed 16 MiB. Omit --include-text or select one case." } }
+        remaining -= size
+        let status = classify(baseline, candidate)
+        out.total += 1
+        if baseline.score is .Some(a) { if a.passed { out.baseline_passed += 1 } }
+        if candidate.score is .Some(b) {
+            if b.passed { out.candidate_passed += 1 } else { out.failures += 1 }
+        }
+        match status {
+            "regression" => out.regressions += 1
+            "improved" => out.improvements += 1
+            "error" => out.errors += 1
+            _ => ()
+        }
+        out.rows.push(Row { id: entry.spec.id.clone(), title: entry.title.clone(), baseline, candidate, status })
+    }
+    if out.total == 0 { fail Problem.Detail { msg: "No case with ID '$filter'. Use list to see available IDs." } }
+    out
+}
+
+priv fn verdict(r: Report) -> u8 {
+    if r.errors > 0 { return 2 }
+    if r.failures > 0 { 1 } else { 0 }
+}
+
+priv fn summary(side: Side) -> str {
+    let .Some(s) = side.score else { return "ERROR · ${side.error}" }
+    let label = if s.passed { "PASS" } else { "FAIL" }
+    if !s.text_match { label.push(" · text mismatch") }
+    if s.expected is .Some(expected) {
+        if s.observed is .Some(observed) { label.push(" · events $observed/$expected") }
+    }
+    label
+}
+
+priv fn terminal(r: Report) -> str {
+    let out = "BloodEval  /  ${r.name}\n\n"
+    for row in r.rows {
+        let tag = match row.status {
+            "improved" => "IMPROVED  "
+            "regression" => "REGRESSION"
+            "passed" => "PASS      "
+            "failed" => "FAILED    "
+            _ => "ERROR     "
+        }
+        out.push("  $tag  ${row.id}  ${summary(row.baseline)} → ${summary(row.candidate)}\n")
+    }
+    out.push("\n  Passed  ${r.baseline_passed}/${r.total} → ${r.candidate_passed}/${r.total}   |   Regressions  ${r.regressions}   |   Improved  ${r.improvements}   |   Errors  ${r.errors}")
+    out
+}

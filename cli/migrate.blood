@@ -1,6 +1,9 @@
 namespace bloodtest
 
 priv struct Migration {
+    pub inherited: Vec<str> = []
+    pub inherited_names: Vec<str> = []
+    pub inherited_manual: Vec<str> = []
     pub total: u64 = 0
     pub portable: u64 = 0
     pub checks: u64 = 0
@@ -121,14 +124,26 @@ priv fn convert_cases(doc: yaml.Doc, items: yaml.NodeId, defaults: Vec<Binding>,
         report.suite.push("    assertions:\n")
         let row = AuditRow { label:label.clone() }
         for k in issue_start..report.issues.len() { row.manual.push(report.issues[k].clone()) }
+        let shared = report.inherited.len()+report.inherited_manual.len()
+        report.checks+=shared
+        report.unsupported+=report.inherited_manual.len()
+        for rule in report.inherited { report.suite.push(rule) }
+        for title in report.inherited_names { row.mapped.push(title.clone()) }
+        for title in report.inherited_manual { row.manual.push(title.clone()) }
         let .Some(assertions) = doc.get(node,"assert") else {
+            if shared>0 {
+                if row.manual.is_empty() { report.portable+=1 }
+                report.rows.push(row)
+                if report.suite.len()>8_388_608 { fail .Format }
+                continue
+            }
             report.issues.push("$at needs assertions.")
             row.manual.push("No assertions")
             report.rows.push(row)
             continue
         }
         let n = doc.child_count(assertions)
-        if doc.kind(assertions) != .Seq || n == 0 || n > 64 { fail .Format }
+        if doc.kind(assertions) != .Seq || n == 0 || n+shared > 64 { fail .Format }
         for j in 0..n {
             let .Some(v) = doc.at(assertions,j) else { fail .Format }
             report.checks += 1
@@ -178,8 +193,23 @@ priv fn migration(raw: str, base: str) -> Migration needs { std.sys.Fs } fails {
     }
     let defaults: Vec<Binding> = []
     if doc.get(root,"defaultTest") is .Some(d) {
-        if (try known(doc,d,["vars"],"defaultTest")).is_err() { m.issues.push("Review defaultTest settings. Only literal vars are supported.") }
+        if (try known(doc,d,["vars","assert"],"defaultTest")).is_err() { m.issues.push("Review defaultTest settings. Only literal vars and declarative assertions are supported.") }
         defaults = bindings(doc,d)?
+        if doc.get(d,"assert") is .Some(list) {
+            let count = doc.child_count(list)
+            if doc.kind(list)!=.Seq || count==0 || count>64 { fail .Format }
+            for i in 0..count {
+                let .Some(item)=doc.at(list,i) else { fail .Format }
+                let name=check_name(doc,item)?
+                match (try convert_check(doc,item)) {
+                    .Ok(rule) => { m.inherited.push(rule.clone()); m.inherited_names.push(name.clone()) }
+                    .Err(_) => {
+                        m.inherited_manual.push(name.clone())
+                        m.issues.push("defaultTest assertion ${i+1} requires manual review.")
+                    }
+                }
+            }
+        }
     }
     match (try convert_models(doc,root,base)) {
         .Ok(s) => m.suite = s.clone()

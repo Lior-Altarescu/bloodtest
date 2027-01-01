@@ -21,6 +21,9 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
     let history = args[0] == "history"
     let online = false
     let cached = false
+    let reuse: str = ""
+    let minimum: Option<u64> = .None
+    let samples: Vec<Batch> = []
     let repeats: u64 = 0
     let offline = false
     let json = false
@@ -32,6 +35,20 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
     while i < args.len() {
         let arg = args[i]
         i += 1
+        if arg=="--reuse" && !history && reuse.is_empty() {
+            if i>=args.len() || args[i].starts_with("--") || args[i].trim().is_empty() { fail .Arguments }
+            reuse=args[i].clone()
+            i+=1
+            continue
+        }
+        if arg=="--min-reliability" && !history && minimum.is_none() {
+            if i>=args.len() { fail .Arguments }
+            let n = std.num.parse_u64(args[i]) catch { e => fail Problem.Arguments }
+            if n>100 { fail .Arguments }
+            minimum=.Some(n)
+            i+=1
+            continue
+        }
         if arg == "--cached" && !history && !cached { cached = true; continue }
         if arg == "--repeat" && !history && repeats==0 {
             if i>=args.len() { fail .Arguments }
@@ -56,6 +73,8 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
     if include_text && output.is_empty() && !json { fail .Arguments }
     if root.is_empty() { root = "recordings" }
     if cached && (online || !source.is_empty() || repeats>0) { fail .Arguments }
+    if minimum.is_some() && repeats<2 { fail Problem.Detail { msg:"Reliability requires at least two trials." } }
+    if !reuse.is_empty() && (!online || repeats>0) { fail Problem.Detail { msg:"Use --reuse only with a single --live run." } }
     if repeats==0 { repeats=1 }
     if !history && !cached && online == !source.is_empty() {
         fail Problem.Detail { msg: "Choose exactly one of --live or --replay DIR." }
@@ -71,7 +90,7 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
         let previous = read_history(root,hash,"live",s)?
         source = std.path.join(root,previous[previous.len()-1].run_id)
     }
-    let mode = if offline || !source.is_empty() { "replay" } else { "live" }
+    let mode = if !reuse.is_empty() { "incremental" } else if offline || !source.is_empty() { "replay" } else { "live" }
     let selected: str = ""
     let code: u8 = 0
     let last_source = source.clone()
@@ -79,18 +98,31 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
         let clients: Vec<ai.Client> = []
         if online {
             if repeats>1 { std.sys.Stdio.eprintln("Repeating the following request budget $repeats times.") }
+            if !reuse.is_empty() { reusable_suite(s,reuse)? }
             clients = live_clients(s)?
         }
         for trial in 0..repeats {
             if !online && repeats>1 { last_source = std.path.join(source,"trial-${trial+1}") }
-            let batch = run_matrix(s, hash, root, last_source, clients)?
+            let batch = run_incremental(s, hash, root, last_source, clients,reuse)?
+            if repeats>1 {
+                if !samples.is_empty() {
+                    let prior=samples[samples.len()-1]
+                    for k in 0..batch.models.len() {
+                        let lost=changes(prior.models[k],batch.models[k],"pass","fail")
+                        let fixed=changes(prior.models[k],batch.models[k],"fail","pass")
+                        batch.models[k].regressed_since_previous=.Some(lost)
+                        batch.models[k].fixed_since_previous=.Some(fixed)
+                    }
+                }
+                samples.push(batch.clone())
+            }
             selected = batch.run_id.clone()
             let result = bench_exit(batch)
             if result>code { code=result }
             std.sys.Stdio.eprintln("Saved $root/${batch.run_id}/summary.json")
         }
     }
-    let runs = read_history(root, hash, mode, s)?
+    let runs = if repeats>1 { samples } else { read_history(root, hash, mode, s)? }
     if !history {
         while !runs.is_empty() && runs[runs.len()-1].run_id != selected {
             let _ = runs.pop() catch { e => fail Problem.Format }
@@ -98,6 +130,10 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
         if runs.is_empty() { fail Problem.Detail { msg: "Could not reload the saved summary." } }
     }
     instability(mut runs)
+    if runs.len()>1 {
+        let verdict = reliability(mut runs,minimum.unwrap_or(100))
+        if minimum.is_some() { code=verdict }
+    }
     if include_text {
         let dir = if online { std.path.join(root, selected) } else { last_source.clone() }
         let index = runs.len()-1

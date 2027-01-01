@@ -1,5 +1,5 @@
-name: BloodTest
-description: Compare AI prompts and models on recorded answers. Gate regressions, quality, latency and estimated cost.
+name: BloodTest AI Eval Gate
+description: Replay recorded AI answers in CI, catch prompt regressions and preview reusable requests without model credentials.
 author: Lior-Altarescu
 branding:
   icon: activity
@@ -10,6 +10,9 @@ inputs:
     required: true
   replay:
     description: Recording directory for a multi-model suite
+    default: ''
+  base-recordings:
+    description: Optional trusted base recordings for an offline request estimate. All current cases still run.
     default: ''
   baseline:
     description: Optional trusted results.json from a prior comparable run
@@ -33,6 +36,9 @@ outputs:
   exit-code:
     description: '0 passed, 1 policy violation, 2 evaluation error'
     value: ${{ steps.evaluate.outputs.code }}
+  reusable:
+    description: Number of matching answers when base-recordings is supplied
+    value: ${{ steps.evaluate.outputs.reusable }}
   artifact-url:
     description: Downloadable reports
     value: ${{ steps.upload.outputs.artifact-url }}
@@ -62,6 +68,7 @@ runs:
         SUITE: ${{ inputs.suite }}
         BASELINE: ${{ inputs.baseline }}
         REPLAY: ${{ inputs.replay }}
+        BASE_RECORDINGS: ${{ inputs.base-recordings }}
         MIN_PASS: ${{ inputs.min-pass }}
         MAX_REG: ${{ inputs.max-regressions }}
         MAX_P95: ${{ inputs.max-p95-ms }}
@@ -70,6 +77,11 @@ runs:
         set -euo pipefail
         unset OPENAI_API_KEY OPENROUTER_API_KEY GEMINI_API_KEY ANTHROPIC_API_KEY BLOODTEST_CHAT_URL BLOODTEST_CHAT_KEY
         cd "$GITHUB_WORKSPACE"
+        if [[ -n "$BASE_RECORDINGS" ]]; then
+          "$WORK/be" diff "$SUITE" --base "$BASE_RECORDINGS" --json > "$WORK/plan.json"
+          jq -er '"reusable=\(.reused)"' "$WORK/plan.json" >> "$GITHUB_OUTPUT"
+          jq -r '"### BloodTest request preview\n\n\(.reused) of \(.total) reusable. \(.fresh | length) fresh generations would be needed. This check runs entirely offline.\n"' "$WORK/plan.json" >> "$GITHUB_STEP_SUMMARY"
+        fi
         args=(ci "$SUITE" --out "$WORK/reports" --min-pass "$MIN_PASS" --max-regressions "$MAX_REG")
         if [[ -n "$BASELINE" ]]; then args+=(--baseline "$BASELINE"); fi
         if [[ -n "$REPLAY" ]]; then args+=(--replay "$REPLAY"); fi

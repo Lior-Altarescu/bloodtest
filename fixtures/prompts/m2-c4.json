@@ -1,0 +1,1 @@
+{"version":1,"case_id":"sarcasm","input":"Return only JSON with one key sentiment (positive, neutral or negative). Consider sarcasm. Review: Great, another charger that stopped working.","provider":"openai","reply":{"model":"demo-model","text":"{\"sentiment\":\"negative\"}","usage":{"input_tokens":40,"output_tokens":7,"total_tokens":47}},"latency_us":330000}

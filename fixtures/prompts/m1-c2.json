@@ -1,0 +1,1 @@
+{"version":1,"case_id":"damage","input":"Label the sentiment of this review: It broke after one use.","provider":"openai","reply":{"model":"demo-model","text":"negative","usage":{"input_tokens":17,"output_tokens":1,"total_tokens":18}},"latency_us":260000}

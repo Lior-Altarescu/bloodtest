@@ -1,11 +1,18 @@
 name: BloodTest
-description: Gate a pull request on recorded AI responses, evidence, cost and latency.
+description: Compare AI prompts and models on recorded answers. Gate regressions, quality, latency and estimated cost.
+author: Lior-Altarescu
+branding:
+  icon: activity
+  color: red
 inputs:
   suite:
     description: YAML suite relative to the checkout
     required: true
   replay:
     description: Recording directory for a multi-model suite
+    default: ''
+  baseline:
+    description: Optional trusted results.json from a prior comparable run
     default: ''
   min-pass:
     description: Minimum passing percentage for each candidate
@@ -38,14 +45,13 @@ runs:
       run: |
         set -euo pipefail
         work=$(mktemp -d "$RUNNER_TEMP/bloodtest.XXXXXXXX")
-        cd "$work"
-        curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz -o sdk.tgz
-        echo "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  sdk.tgz" | sha256sum --check -
-        mkdir sdk
-        tar -xzf sdk.tgz -C sdk
-        export PATH="$work/sdk:/usr/lib/llvm-18/bin:$PATH"
         cd "$GITHUB_ACTION_PATH"
+        sdk=$(bash .github/setup-sdk.sh)
+        export PATH="$sdk:/usr/lib/llvm-18/bin:$PATH"
+        cp package.lock "$RUNNER_TEMP/bloodtest-before.lock"
         blood pkg fetch
+        cmp "$RUNNER_TEMP/bloodtest-before.lock" package.lock
+        blood pkg fetch --frozen
         blood build bloodtest.main -o "$work/be"
         echo "work=$work" >> "$GITHUB_OUTPUT"
     - name: Evaluate recorded responses
@@ -54,6 +60,7 @@ runs:
       env:
         WORK: ${{ steps.build.outputs.work }}
         SUITE: ${{ inputs.suite }}
+        BASELINE: ${{ inputs.baseline }}
         REPLAY: ${{ inputs.replay }}
         MIN_PASS: ${{ inputs.min-pass }}
         MAX_REG: ${{ inputs.max-regressions }}
@@ -61,9 +68,10 @@ runs:
         MAX_COST: ${{ inputs.max-cost-microusd }}
       run: |
         set -euo pipefail
-        unset OPENAI_API_KEY OPENROUTER_API_KEY
+        unset OPENAI_API_KEY OPENROUTER_API_KEY GEMINI_API_KEY ANTHROPIC_API_KEY BLOODTEST_CHAT_URL BLOODTEST_CHAT_KEY
         cd "$GITHUB_WORKSPACE"
         args=(ci "$SUITE" --out "$WORK/reports" --min-pass "$MIN_PASS" --max-regressions "$MAX_REG")
+        if [[ -n "$BASELINE" ]]; then args+=(--baseline "$BASELINE"); fi
         if [[ -n "$REPLAY" ]]; then args+=(--replay "$REPLAY"); fi
         if [[ -n "$MAX_P95" ]]; then args+=(--max-p95-ms "$MAX_P95"); fi
         if [[ -n "$MAX_COST" ]]; then args+=(--max-cost-microusd "$MAX_COST"); fi

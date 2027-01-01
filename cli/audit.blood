@@ -1,0 +1,66 @@
+namespace bloodtest
+
+priv struct AuditRow {
+    pub label: str
+    pub mapped: Vec<str> = []
+    pub manual: Vec<str> = []
+}
+
+priv fn check_name(doc: yaml.Doc, node: yaml.NodeId) -> str fails { Problem } {
+    let kind = scalar(doc,node,"type","check")?
+    if doc.get(node,"metric") is .Some(v) {
+        if doc.as_str(v) is .Some(name) { return "$kind · $name" }
+    }
+    kind
+}
+
+priv fn audit_page(m: Migration) -> str {
+    let count = m.checks - m.unsupported
+    let blocked = m.total - m.portable
+    let state = if m.issues.is_empty() { "Ready for review" } else { "Conversion blocked" }
+    let output = """
+        <!doctype html><html lang="en"><head><meta charset="utf-8">
+        <meta name=viewport content="width=device-width,initial-scale=1">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
+        <title>Migration coverage · BloodTest</title><style>$STYLE
+        .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;background:#17263e;color:white;padding:1.4rem;border-radius:16px;margin:1rem 0}
+        .cards strong{font-size:2rem;display:block}.cards span{color:#c0d4ef}
+        .sheet{background:white;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+        .row{display:grid;grid-template-columns:45% 23% 32%;padding:17px;gap:0;border-top:1px solid var(--line)}
+        .row>div{min-width:0;padding-right:14px;overflow-wrap:anywhere}.row b{font-size:14px}
+        .row small{display:block;margin-top:4px;font-size:13px}
+        .head{background:#eaf0f8;font-weight:650;border:none}
+        .switch{display:flex;gap:15px;margin:24px 0 12px;flex-wrap:wrap}.switch label:has(:checked){background:#24334e;color:white}.switch label:has(:focus-visible){outline:3px solid #7684f6}
+        main{padding-top:28px}main:has(#mapped:checked) .manual,main:has(#manual:checked) .mapped{display:none}
+        .reason{padding:12px;background:#fff2de;border-radius:9px;color:#824400}
+        @media(max-width:700px){.cards{padding:12px;gap:8px;font-size:12px}.cards strong{font-size:20px}
+        .row{display:block}.row>div{margin:5px 0}.head{display:none}.switch{font-size:13px;gap:7px}}
+        </style></head><body><header><div><div class=brand>BloodTest</div><small>Promptfoo migration</small></div></header>
+        <main><div class=overline>Compatibility audit</div><h1>What can transfer?</h1>
+        <p>Each row describes the checks for one test. No model answers were graded.</p>
+        <div class=cards><div><strong>${m.portable} / ${m.total}</strong><span>All checks mapped</span></div>
+        <div><strong>$blocked</strong><span>Cases needing work</span></div>
+        <div><strong>$count / ${m.checks}</strong><span>Assertions mapped</span></div></div>
+        <p><b>$state</b> · ${m.unsupported} unsupported assertions</p>
+        """
+    for message in m.global_issues { output.push("<p class=reason>${html.escape_text(message)}</p>") }
+    output.push("""
+        <div class=switch><label><input type=radio name=scope checked> All cases</label>
+        <label><input type=radio name=scope id=mapped> All checks mapped</label>
+        <label><input type=radio name=scope id=manual> Needs work</label></div>
+        <section class=sheet><div class="row head"><div>Test</div><div>Mapped checks</div><div>Needs manual review</div></div>
+        """)
+    for i in 0..m.rows.len() {
+        let row = m.rows[i]
+        let css = if row.manual.is_empty() { "mapped" } else { "manual" }
+        let tag = if row.manual.is_empty() { "All checks mapped" } else { "Needs work" }
+        output.push("<div class='row $css'><div><b>${html.escape_text(row.label)}</b><small>#${i+1} · $tag</small></div><div>")
+        for check in row.mapped { output.push("<small class=check>✓ ${html.escape_text(check)}</small>") }
+        output.push("</div><div>")
+        if row.manual.is_empty() { output.push("<small>—</small>") }
+        for check in row.manual { output.push("<small>• ${html.escape_text(check)}</small>") }
+        output.push("</div></div>")
+    }
+    output.push("</section><footer>Only case names and check labels are shown. Suite-wide options can still block conversion.</footer></main></body></html>")
+    output
+}

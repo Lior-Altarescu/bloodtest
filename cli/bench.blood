@@ -9,7 +9,9 @@ priv fn fetch_one(client: ai.Client, target: Target, c: Case, path: str) -> Tria
     let elapsed = (std.sys.Clock.now() - started) / 1000
     let r = Recording { version: 1, case_id: c.id.clone(), input: c.input.clone(), provider: target.provider.name(),
         requested_model: .Some(target.model.clone()), latency_us: .Some(elapsed), reply }
+    let grading = try collect_grades(client, c, mut r)
     write_data(path, std.json.encode(r))?
+    if grading.is_err() { return failure(c.id, "Grading request failed or returned an invalid result") }
     measure(target, c, r)
 }
 
@@ -27,7 +29,7 @@ priv fn replay_one(target: Target, c: Case, path: str) -> Trial needs { std.sys.
 priv fn run_matrix(s: Suite, hash: str, root: str, source: str, clients: Vec<ai.Client>) -> Batch
     needs { std.sys.Fs, std.sys.Clock, http.Client } fails { Problem } {
     let online = source.is_empty()
-    if s.models.len() < 2 || (online && clients.len() != s.models.len()) { fail .Arguments }
+    if s.models.is_empty() || (online && clients.len() != s.models.len()) { fail .Arguments }
     let mode = if online { "live" } else { "replay" }
     let now = std.sys.Clock.wall()
     let run_id = "run-${now.ns}"
@@ -39,9 +41,10 @@ priv fn run_matrix(s: Suite, hash: str, root: str, source: str, clients: Vec<ai.
     let models: Vec<Stats> = []
     for m in 0..s.models.len() {
         let target = s.models[m]
-        let stats = Stats { provider: target.provider.name(), model: target.model.clone(), trials: [] }
+        let stats = Stats { label: target.label.clone(), provider: target.provider.name(), model: target.model.clone(), trials: [] }
         for i in 0..s.cases.len() {
-            let c = s.cases[i].spec
+            let c = s.cases[i].spec.clone()
+            c.input = render_input(target, s.cases[i])?
             let file = file_name(m, i)
             let trial = if online {
                 fetch_one(clients[m], target, c, std.path.join(dir, file))?
@@ -58,7 +61,7 @@ priv fn run_matrix(s: Suite, hash: str, root: str, source: str, clients: Vec<ai.
         aggregate(mut stats)
         models.push(stats)
     }
-    let batch = Batch { name: s.name.clone(), run_id, started: std.time.format_rfc3339(now), mode, suite_hash: hash.clone(), models }
+    let batch = Batch { dataset_hash: dataset_revision(s), name: s.name.clone(), run_id, started: std.time.format_rfc3339(now), mode, suite_hash: hash.clone(), models }
     write_data(std.path.join(dir, "summary.json"), std.json.encode(batch))?
     batch
 }
@@ -68,7 +71,7 @@ priv fn bench_exit(b: Batch) -> u8 {
     for i in 0..b.models.len() {
         let m = b.models[i]
         if m.errors > 0 { return 2 }
-        if i > 0 && m.passed < m.trials.len() { code = 1 }
+        if (b.models.len() == 1 || i > 0) && m.passed < m.trials.len() { code = 1 }
     }
     code
 }
@@ -90,7 +93,7 @@ priv fn read_history(root: str, hash: str, mode: str, s: Suite) -> Vec<Batch> ne
         if b.models.len() != s.models.len() || b.run_id != name { fail .Format }
         for i in 0..b.models.len() {
             let m = b.models[i]
-            if m.model != s.models[i].model || m.provider != s.models[i].provider.name() ||
+            if m.label != s.models[i].label || m.model != s.models[i].model || m.provider != s.models[i].provider.name() ||
                 m.trials.len() != s.cases.len() || m.passed > m.trials.len() { fail .Mismatch }
             for j in 0..m.trials.len() {
                 if m.trials[j].id != s.cases[j].spec.id { fail .Mismatch }
@@ -109,4 +112,30 @@ priv fn read_history(root: str, hash: str, mode: str, s: Suite) -> Vec<Batch> ne
     }
     if out.is_empty() { fail Problem.Detail { msg: "No matching $mode runs. Check the suite revision and --out directory." } }
     out
+}
+
+priv fn dataset_revision(s: Suite) -> str {
+    let data = s.dataset_hash.clone()
+    for entry in s.cases {
+        data.push(fingerprint(std.json.encode(entry.spec)))
+        data.push(fingerprint(std.json.encode(entry.vars)))
+    }
+    fingerprint(data)
+}
+
+priv fn instability(mut runs: Vec<Batch>) {
+    if runs.len()<2 { return }
+    let last = runs.len()-1
+    for j in 0..runs[last].models.len() {
+        for i in 0..runs[last].models[j].trials.len() {
+            let pass = false
+            let failed = false
+            for run in runs {
+                let state = run.models[j].trials[i].status
+                if state=="pass" { pass=true }
+                if state=="fail" { failed=true }
+            }
+            runs[last].models[j].trials[i].unstable = pass && failed
+        }
+    }
 }

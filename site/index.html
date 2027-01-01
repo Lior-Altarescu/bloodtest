@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Compare AI prompts offline and catch regressions in CI with BloodTest, a native Blood CLI.">
+<title>BloodTest — Compare AI prompts in CI</title>
+<link rel="stylesheet" href="style.css">
+</head><body>
+<header><b>BloodTest <span>/</span> CLI</b><nav><a href="https://github.com/Lior-Altarescu/bloodtest#install-or-build">Install</a><a href="https://github.com/Lior-Altarescu/bloodtest">GitHub ↗</a></nav></header>
+<main>
+<img src="bloodtest.png" width="2172" height="724" alt="BloodTest — Give your AI a blood test. A blood drop kickflips with a test tube.">
+<section>
+<small>01 / Synthetic replay</small>
+<h1>Which prompt would you ship?</h1>
+<p>Two prompts. Four reviews. The same model. Inspect the two cases that changed the score.</p>
+<fieldset><legend>Choose a failing case</legend>
+<input type="radio" id="sarcasm" name="case" checked><label for="sarcasm">Sarcasm</label>
+<input type="radio" id="damage" name="case"><label for="damage">Broken JSON format</label>
+<article class="c0"><blockquote>“Great, another charger that stopped working.”</blockquote><div class="grid">
+<div><strong>Direct · 2/4</strong><code>{"sentiment":"positive"}</code><b>✕ Fail</b> Missed the sarcasm.</div>
+<div><strong>Structured · 4/4</strong><code>{"sentiment":"negative"}</code><b>✓ Pass</b> Correct label and format.</div></div></article>
+<article class="c1"><blockquote>“It broke after one use.”</blockquote><div class="grid">
+<div><strong>Direct · 2/4</strong><code>negative</code><b>✕ Fail</b> Correct label, missing JSON object.</div>
+<div><strong>Structured · 4/4</strong><code>{"sentiment":"negative"}</code><b>✓ Pass</b> Correct label and format.</div></div></article>
+</fieldset>
+<a class="cta" href="report.html">Open full report ↗</a> <a href="https://github.com/Lior-Altarescu/bloodtest/blob/main/fixtures/prompts.yaml">View YAML</a>
+</section>
+<section><small>02 / Run locally</small><h2>Catch a refund promise.</h2>
+<p><a href="https://github.com/Lior-Altarescu/bloodtest#install-or-build">Install the Linux CLI</a>, then replay a support conversation without an API key.</p>
+<pre>bloodtest init returns-demo
+cd returns-demo
+bloodtest eval suite.yaml --replay answers --html report.html --include-text</pre>
+<p>Open <code>report.html</code> to review both answers. Only include text with data you can share.</p>
+<a href="https://github.com/Lior-Altarescu/bloodtest/blob/main/docs/automation.md">Set up CI ↗</a> &nbsp; <a href="https://github.com/Lior-Altarescu/bloodtest/blob/main/docs/migration.md">Audit a Promptfoo suite ↗</a>
+</section></main>
+<footer>Built with pre-alpha Blood. TLS is unaudited. Use synthetic inputs. <a href="https://github.com/Lior-Altarescu/bloodtest/blob/main/SECURITY.md">Security</a> · <a href="https://github.com/Lior-Altarescu/bloodtest/blob/main/LICENSE">Apache 2.0</a></footer>
+</body></html>

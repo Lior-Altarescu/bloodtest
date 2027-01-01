@@ -1,0 +1,1 @@
+{"version":1,"case_id":"fact","input":"Label the sentiment of this review: The cable is two meters long.","provider":"openai","reply":{"model":"demo-model","text":"{\"sentiment\":\"neutral\"}","usage":{"input_tokens":18,"output_tokens":7,"total_tokens":25}},"latency_us":270000}

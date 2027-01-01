@@ -1,0 +1,80 @@
+namespace ai
+
+/// Credentials and the full URL are supplied by the operator, never by the suite.
+pub fn Client.chat_endpoint(url: str, move key: str) -> Client fails { Error } {
+    if !url.starts_with("https://") && !url.starts_with("http://127.0.0.1:") && !url.starts_with("http://localhost:") { fail .InvalidRequest }
+    if url.contains("@") || url.contains("#") || url.contains("?") || url.contains("\\") || !url.ends_with("/chat/completions") { fail .InvalidRequest }
+    Client { provider:.Chat, endpoint:url.clone(), key:std.Redacted.new(move key) }
+}
+
+@derive(std.Json)
+priv struct Turn {
+    pub role: str
+    pub content: str
+}
+
+@derive(std.Json)
+priv struct ChatBody {
+    pub model: str
+    pub messages: Vec<Turn>
+    pub max_tokens: u64
+    pub stream: bool = false
+}
+
+priv fn chat_request(c: Client, r: Request) -> http.ClientRequest fails { Error } {
+    let url = match c.provider {
+        .Ollama => "http://127.0.0.1:11434/v1/chat/completions"
+        .Gemini => "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        .Anthropic => "https://api.anthropic.com/v1/chat/completions"
+        .Chat => c.endpoint.clone()
+        _ => fail .InvalidRequest
+    }
+    let payload = ChatBody { model:r.model.clone(), messages:[Turn {role:"user",content:r.input.clone()}], max_tokens:r.max_output_tokens }
+    let req = http.ClientRequest.post(url).with_json_body(std.json.encode(payload))
+        .with_timeout(http.ClientTimeout { total_ms:120_000, idle_ms:60_000 }).with_max_response_bytes(8_388_608)
+    if c.key.expose().is_empty() || c.provider == .Ollama { return req }
+    req.with_bearer(c.key.expose()) catch { e => fail Error.InvalidRequest }
+}
+
+@derive(std.Json,Copy)
+priv struct ChatUsage {
+    pub prompt_tokens: u64
+    pub completion_tokens: u64
+    pub total_tokens: u64
+}
+
+priv fn chat_reply(raw: str) -> Reply fails { Error } {
+    let doc = std.json.Value.parse(raw) catch { e => fail Error.InvalidResponse }
+    let model = field(doc,"model")?
+    let .Some(choices) = doc.get_view("choices") else { fail .InvalidResponse }
+    let .Some(first) = choices.at_view(0) else { fail .InvalidResponse }
+    if field(first,"finish_reason")? != "stop" { fail .Incomplete }
+    let .Some(msg) = first.get_view("message") else { fail .InvalidResponse }
+    if msg.get_view("refusal") is .Some(refusal) { if !refusal.is_null() { fail .Refused } }
+    let text = field(msg,"content")?
+    let reply = Reply { model, text }
+    if doc.get_view("usage") is .Some(v) {
+        if !v.is_null() {
+            let u = std.json.decode<ChatUsage>(v.encode()) catch { e => fail Error.InvalidResponse }
+            reply.usage = .Some(Usage {input_tokens:u.prompt_tokens,output_tokens:u.completion_tokens,total_tokens:u.total_tokens})
+        }
+    }
+    reply
+}
+
+test "chat endpoints separate credentials, finish states and usage" {
+    assert (try Client.chat_endpoint("http://example.com/v1/chat/completions","key")).is_err()
+    let raw = """
+        {"model":"m","choices":[{"finish_reason":"stop","message":{"content":"yes"}}],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3}}
+        """
+    assert (try chat_reply(raw.replace("stop","length"))).is_err()
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        for p in [Provider.Gemini,Provider.Anthropic,Provider.Ollama,Provider.Chat] {
+            let c = if p == .Chat { Client.chat_endpoint("https://example.com/v1/chat/completions","key")? } else { Client.new(p,"key")? }
+            let path = if p == .Gemini { "/v1beta/openai/chat/completions" } else { "/v1/chat/completions" }
+            http.ClientStubCtrl.on_post(path,200,raw)
+            let r = c.generate(Request {model:"m",input:"hello"})?
+            assert r.text == "yes" && r.usage.is_some()
+        }
+    }
+}

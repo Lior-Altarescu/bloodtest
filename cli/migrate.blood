@@ -1,0 +1,235 @@
+namespace bloodtest
+
+priv struct Migration {
+    pub total: u64 = 0
+    pub portable: u64 = 0
+    pub checks: u64 = 0
+    pub unsupported: u64 = 0
+    pub suite: str = ""
+    pub rows: Vec<AuditRow> = []
+    pub global_issues: Vec<str> = []
+    pub issues: Vec<str> = []
+}
+
+priv fn item_text(doc: yaml.Doc, id: yaml.NodeId) -> str fails { Problem } {
+    let .Some(s) = doc.as_str(id) else { fail .Format }
+    if doc.kind(id) != .Scalar || doc.is_null(id) || s.trim().is_empty() { fail .Format }
+    s.clone()
+}
+
+priv fn file_ref(s: str, base: str) -> str fails { Problem } {
+    if !s.starts_with("file://") || s.len() <= 7 { fail .Format }
+    let path = s[7..s.len()].clone()
+    if path.starts_with("/") || path.contains("\\") || path.contains(":") || path.contains("\0") { fail .Format }
+    for part in path.split("/") { if part == ".." { fail .Format } }
+    std.path.join(base,path)
+}
+
+priv fn convert_models(doc: yaml.Doc, root: yaml.NodeId, base: str) -> str needs { std.sys.Fs } fails { Problem } {
+    let out = "name: Migrated prompts\nmodels:\n"
+    let items = required(doc,root,"providers","config")?
+    let prompts = required(doc,root,"prompts","config")?
+    if doc.kind(items) != .Seq || doc.kind(prompts) != .Seq || doc.child_count(items) == 0 ||
+        doc.child_count(prompts) == 0 || doc.child_count(items)*doc.child_count(prompts) > 8 { fail .Format }
+    for i in 0..doc.child_count(items) {
+        let .Some(v) = doc.at(items,i) else { fail .Format }
+        let name = if doc.kind(v) == .Map {
+            known(doc,v,["id","label"],"provider")?
+            scalar(doc,v,"id","provider")?
+        } else { item_text(doc,v)? }
+        let provider = if name.starts_with("openrouter:") { "openrouter" }
+            else if name.starts_with("openai:responses:") { "openai" } else { fail .Format }
+        let offset: u64 = if provider == "openrouter" { 11 } else { 17 }
+        let model = name[offset..name.len()]
+        if model.is_empty() || model.contains(":") && provider == "openai" { fail .Format }
+        out.push("  - provider: $provider\n    model: ${std.json.encode(model)}\n")
+    }
+    out.push("prompts:\n")
+    for i in 0..doc.child_count(prompts) {
+        let .Some(v) = doc.at(prompts,i) else { fail .Format }
+        let p = item_text(doc,v)?
+        let template = if p.starts_with("file://") {
+            if !p.ends_with(".txt") && !p.ends_with(".md") { fail .Format }
+            read(file_ref(p,base)?)?
+        } else { p.clone() }
+        if template.contains("{%") || template.contains("{#") || template.trim().starts_with("[") { fail .Format }
+        out.push("  - label: Prompt ${i+1}\n    template: ${std.json.encode(template)}\n")
+    }
+    out.push("cases:\n")
+    out
+}
+
+priv fn convert_check(doc: yaml.Doc, v: yaml.NodeId) -> str fails { Problem } {
+    let t = scalar(doc,v,"type","assertion")?
+    known(doc,v,["type","value","metric","weight"],"assertion")?
+    let kind = match t {
+        "equals" => "exact"
+        "is-json" => "json"
+        "contains" | "not-contains" | "icontains" | "not-icontains" | "contains-any" |
+        "contains-all" | "icontains-any" | "icontains-all" | "starts-with" => t.clone()
+        _ => fail .Format
+    }
+    let out = "      - kind: $kind\n"
+    if doc.get(v,"weight") is .Some(w) {
+        let n = doc.as_u64(w).unwrap_or(0)
+        if n == 0 || n > 10000 { fail .Format }
+        out.push("        weight: $n\n")
+    }
+    if kind == "json" {
+        if doc.get(v,"value").is_some() { fail .Format }
+        return out
+    }
+    let val = required(doc,v,"value","check")?
+    let values: Vec<str> = if kind.ends_with("-any") || kind.ends_with("-all") {
+        choices(doc,val)?
+    } else { let one: Vec<str> = [item_text(doc,val)?]; one }
+    for x in values {
+        if x.contains("{{") || x.starts_with("file://") || x.contains("{%") { fail .Format }
+    }
+    if doc.kind(val) == .Seq { out.push("        values: ${std.json.encode(values)}\n") }
+    else { out.push("        value: ${std.json.encode(values[0])}\n") }
+    out
+}
+
+priv fn convert_cases(doc: yaml.Doc, items: yaml.NodeId, defaults: Vec<Binding>, mut report: Migration) fails { Problem } {
+    if doc.kind(items) != .Seq || doc.child_count(items) == 0 || report.total+doc.child_count(items)>1000 { fail .Format }
+    for i in 0..doc.child_count(items) {
+        let .Some(node) = doc.at(items,i) else { fail .Format }
+        report.total += 1
+        let id = "case-${report.total}"
+        let at = "Test ${report.total}"
+        let issue_start = report.issues.len()
+        if (try known(doc,node,["description","vars","assert"],at)).is_err() {
+            report.issues.push("$at has custom options.")
+        }
+        let label = if doc.get(node,"description").is_some() { scalar(doc,node,"description",at)? } else { id.clone() }
+        let vars = bindings(doc,node)?
+        for d in defaults {
+            let present = for v in vars { if d.key == v.key { break true } } else { false }
+            if !present { vars.push(d.clone()) }
+        }
+        let input = id.clone()
+        let has_input = false
+        let fields: str = ""
+        for v in vars {
+            if v.key == "input" { input = v.value.clone(); has_input=true; continue }
+            fields.push("      ${std.json.encode(v.key)}: ${std.json.encode(v.value)}\n")
+        }
+        if !has_input && report.suite.contains("{{input}}") { report.issues.push("$at lacks an input variable.") }
+        report.suite.push("  - id: $id\n    title: ${std.json.encode(label)}\n    input: ${std.json.encode(input)}\n")
+        if !fields.is_empty() { report.suite.push("    vars:\n$fields") }
+        report.suite.push("    assertions:\n")
+        let row = AuditRow { label:label.clone() }
+        for k in issue_start..report.issues.len() { row.manual.push(report.issues[k].clone()) }
+        let .Some(assertions) = doc.get(node,"assert") else {
+            report.issues.push("$at needs assertions.")
+            row.manual.push("No assertions")
+            report.rows.push(row)
+            continue
+        }
+        let n = doc.child_count(assertions)
+        if doc.kind(assertions) != .Seq || n == 0 || n > 64 { fail .Format }
+        for j in 0..n {
+            let .Some(v) = doc.at(assertions,j) else { fail .Format }
+            report.checks += 1
+            let title = check_name(doc,v)?
+            match (try convert_check(doc,v)) {
+                .Ok(rule) => { report.suite.push(rule); row.mapped.push(title.clone()) }
+                .Err(_) => {
+                    row.manual.push(title.clone())
+                    report.unsupported += 1
+                    let kind = scalar(doc,v,"type",at)?
+                    report.issues.push("$at assertion ${j+1} requires manual review (${identifier(kind)}).")
+                }
+            }
+        }
+        if row.manual.is_empty() { report.portable += 1 }
+        report.rows.push(row)
+        if report.suite.len() > 8_388_608 { fail .Format }
+    }
+}
+
+priv fn external_cases(ref: str, base: str, defaults: Vec<Binding>, mut m: Migration) needs { std.sys.Fs } fails { Problem } {
+    let path = file_ref(ref,base)?
+    let paths: Vec<str> = []
+    if path.ends_with("/*.yaml") {
+        let dir = std.path.parent(path) ?? "."
+        let files = std.sys.Fs.list(dir) catch { e => fail Problem.File }
+        for f in files {
+            if f.name.ends_with(".yaml") { paths.push(std.path.join(dir,f.name)) }
+        }
+        paths.sort()
+    } else if path.ends_with(".yaml") || path.ends_with(".yml") { paths.push(path) }
+    if paths.is_empty() || paths.len() > 100 { fail .Format }
+    for p in paths {
+        let data = read(p)?
+        let doc = suite_doc(data)?
+        let .Some(items) = doc.root_id() else { fail .Format }
+        convert_cases(doc,items,defaults,mut m)?
+    }
+}
+
+priv fn migration(raw: str, base: str) -> Migration needs { std.sys.Fs } fails { Problem } {
+    let doc = suite_doc(raw)?
+    let .Some(root) = doc.root_id() else { fail .Format }
+    let m = Migration {}
+    if (try known(doc,root,["description","prompts","providers","defaultTest","tests"],"config")).is_err() {
+        m.issues.push("Remove unsupported configuration fields or hooks.")
+    }
+    let defaults: Vec<Binding> = []
+    if doc.get(root,"defaultTest") is .Some(d) {
+        if (try known(doc,d,["vars"],"defaultTest")).is_err() { m.issues.push("Review defaultTest settings. Only literal vars are supported.") }
+        defaults = bindings(doc,d)?
+    }
+    match (try convert_models(doc,root,base)) {
+        .Ok(s) => m.suite = s.clone()
+        .Err(_) => {
+        m.issues.push("Review prompts or providers. Use text prompts and explicit openrouter: or openai:responses: models.")
+        }
+    }
+    m.global_issues = m.issues.clone()
+    let items = required(doc,root,"tests","config")?
+    if doc.kind(items) == .Scalar {
+        external_cases(item_text(doc,items)?,base,defaults,mut m)?
+    } else if doc.kind(items) == .Seq && doc.child_count(items)>0 {
+        let .Some(first) = doc.at(items,0) else { fail .Format }
+        if doc.kind(first) == .Scalar {
+            for i in 0..doc.child_count(items) {
+                let .Some(v) = doc.at(items,i) else { fail .Format }
+                external_cases(item_text(doc,v)?,base,defaults,mut m)?
+            }
+        } else { convert_cases(doc,items,defaults,mut m)? }
+    } else { fail .Format }
+    if m.issues.is_empty() { let _ = parse_suite(m.suite,".")? }
+    m
+}
+
+priv fn migrate_command(args: Vec<str>) -> u8 needs { std.sys.Fs,std.sys.Stdio } fails { Problem } {
+    if args.len()<2 { fail .Arguments }
+    let page: str = ""
+    let dest: str = ""
+    let i: u64 = 2
+    while i<args.len() {
+        if i+1>=args.len() { fail .Arguments }
+        let path = args[i+1]
+        if (try std.sys.Fs.stat(path)).is_ok() { fail Problem.Detail { msg:"Choose a new output path." } }
+        if args[i]=="--html" && page.is_empty() && path.ends_with(".html") { page = path.clone() }
+        else if args[i]=="--out" && dest.is_empty() && path.ends_with(".yaml") { dest = path.clone() }
+        else { fail .Arguments }
+        i+=2
+    }
+    let m = migration(read(args[1])?,std.path.parent(args[1]) ?? ".")?
+    emit("${m.portable}/${m.total} cases use supported checks · ${m.checks-m.unsupported}/${m.checks} assertions mapped")?
+    if !page.is_empty() { write_data(page,audit_page(m))? }
+    if !m.issues.is_empty() {
+        for k in 0..m.issues.len() {
+            if k == 20 { emit("More issues omitted.")?; break }
+            emit(m.issues[k])?
+        }
+        emit("Blocked. No partial suite written.")?
+        return 2
+    }
+    emit("Review model routing and rendering before live use. Provider labels and metric names are not imported.")?
+    if !dest.is_empty() { write_data(dest,m.suite)? }
+    0
+}

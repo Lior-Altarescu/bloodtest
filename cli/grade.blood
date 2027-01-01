@@ -12,7 +12,9 @@ priv struct Rule {
 priv struct Case {
     pub id: str
     pub input: str
-    pub contains: str
+    pub min_percent: u64 = 100
+    pub assertions: Vec<Assertion> = []
+    pub contains: str = ""
     pub evidence: Option<Rule> = .None
 }
 
@@ -38,6 +40,8 @@ priv struct Recording {
     pub reply: ai.Reply
     pub requested_model: Option<str> = .None
     pub latency_us: Option<u64> = .None
+    pub assessment: Option<Assessment> = .None
+    pub embeddings: Option<Embeddings> = .None
     pub ledger: Option<Ledger> = .None
 }
 
@@ -46,6 +50,7 @@ priv struct Score {
     pub model: str
     pub provider: str
     pub usage: Option<ai.Usage>
+    pub findings: Vec<Finding> = []
     pub passed: bool
     pub text_match: bool
     pub expected: Option<u64>
@@ -55,7 +60,7 @@ priv struct Score {
 priv enum Problem { Detail { msg: str }, File, Format, Mismatch, Evidence, Arguments, Model { error: ai.Error } }
 
 priv fn validate(c: Case) fails { Problem } {
-    if c.id.trim().is_empty() || c.input.is_empty() || c.contains.is_empty() { fail .Format }
+    if c.id.trim().is_empty() || c.input.is_empty() || (c.contains.is_empty() && c.assertions.is_empty()) { fail .Format }
     if c.evidence is .Some(rule) {
         if rule.source.is_empty() || rule.action.is_empty() || rule.order.is_empty() { fail .Format }
     }
@@ -80,7 +85,23 @@ priv fn grade(c: Case, r: Recording) -> Score fails { Problem } {
         expected = .Some(rule.count)
         observed = .Some(count)
     }
-    let text_match = r.reply.text.contains(c.contains)
+    let text_match = c.contains.is_empty() || r.reply.text.contains(c.contains)
+    let required_ok = text_match && expected == observed
+    let findings: Vec<Finding> = []
+    let total: u64 = 0
+    let earned: u64 = 0
+    if c.min_percent > 100 || c.assertions.len() > 64 { fail .Format }
+    for a in c.assertions {
+        if a.weight == 0 || a.weight > 10000 { fail .Format }
+        total += a.weight
+        let result = assess(a, r)?
+        if result.ok { earned += a.weight }
+        findings.push(result)
+    }
+    let passed = required_ok && earned * 100 >= total * c.min_percent
+    if total > 0 && c.min_percent != 100 {
+        findings.push(Finding { label: "Weighted score", ok: earned*100 >= total*c.min_percent, detail: "$earned/$total · minimum ${c.min_percent}%" })
+    }
     Score { model: r.reply.model.clone(), provider: r.provider.clone(), usage: r.reply.usage,
-        passed: text_match && expected == observed, text_match, expected, observed }
+        passed, findings, text_match, expected, observed }
 }

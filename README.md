@@ -93,7 +93,8 @@ Already using Promptfoo? Run `bloodtest migrate promptfooconfig.yaml --html cove
 
 ## Featured in
 
-[Awesome Blood](https://github.com/hashgraph-online/awesome-blood#command-line-tools) lists BloodTest under **Command-Line Tools** for replaying AI responses, comparing prompts, and checking for regressions in CI.
+- [Awesome Blood · Command-Line Tools](https://github.com/hashgraph-online/awesome-blood#command-line-tools)
+- [Build on Blood · Tooling](https://github.com/build-on-blood/awesome-blood#tooling)
 
 ## Install or build
 

@@ -22,7 +22,11 @@ jobs:
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
       - name: Publish only the site and synthetic sentiment demo
         run: |
-          blood pkg fetch
+          set -euo pipefail
+          # Only reviewed demo data can appear in a public report with full text.
+          git ls-files -s fixtures/prompts.yaml fixtures/prompts fixtures/reviews.csv | sha256sum | grep -q '^bc93a9ee417a9b8d95105e2103c638714c1d135d8b0264587d0ab991dc7506c7 '
+          git diff --quiet -- fixtures/prompts.yaml fixtures/prompts fixtures/reviews.csv
+          blood pkg fetch --frozen
           git diff --exit-code -- package.lock
           blood build bloodtest.main -o /tmp/bloodtest
           mkdir _site

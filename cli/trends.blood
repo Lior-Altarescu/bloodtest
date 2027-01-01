@@ -22,10 +22,10 @@ priv fn reuse_summary(b: Batch) -> str {
             if t.reused {
                 hits+=1
                 if avoided is .Some(n) {
-                    if t.cost_nanos is .Some(v) { avoided=.Some(n+v) } else { avoided=.None }
+                    if t.cost_nanos is .Some(v) { avoided=add_cost(n,v) } else { avoided=.None }
                 }
             } else if fresh is .Some(n) {
-                if t.cost_nanos is .Some(v) { fresh=.Some(n+v) } else { fresh=.None }
+                if t.cost_nanos is .Some(v) { fresh=add_cost(n,v) } else { fresh=.None }
             }
         }
     }
@@ -126,7 +126,7 @@ priv fn dashboard(runs: Vec<Batch>) -> str {
     }
     if last.mode=="incremental" { out.push("<p>${reuse_summary(last)}</p>") }
     out.push("</section><h2>Latest run</h2><p class=hint>Regressions and improvements compare each candidate with the baseline on the same cases.</p>")
-    out.push("<p class=hint>Latency and full generation estimates include recorded answers. Grading charges are excluded.</p>")
+    out.push("<p class=hint>Full estimates include generation and grading for all answers, including replays. Token counts and latency cover generation only.</p>")
     out.push("<div class=scroll><table><thead><tr><th>Variant</th><th>Regressions</th><th>Improved</th><th>Median</th><th>p95</th><th>Full estimate</th><th>Per pass</th></tr></thead><tbody>")
     for i in 0..last.models.len() {
         let m = last.models[i]
@@ -137,7 +137,9 @@ priv fn dashboard(runs: Vec<Batch>) -> str {
         if m.passed>0 { if m.cost_nanos is .Some(n) { unit=.Some(n/m.passed) } }
         out.push("<td>${ms(m.p50_us)}</td><td>${ms(m.p95_us)}</td><td>${dollars(m.cost_nanos)}</td><td>${dollars(unit)}</td></tr>")
     }
-    out.push("</tbody></table></div><h2>Pass rate history</h2><p class=hint>Each row compares a variant with its own previous run. Errors are excluded from change counts.</p>")
+    out.push("</tbody></table></div>")
+    out.push(model_panel(runs))
+    out.push("<h2>Pass rate history</h2><p class=hint>Each row compares a variant with its own previous run. Errors are excluded from change counts.</p>")
     out.push("<div class=scroll><table class=history><thead><tr><th>Run · UTC</th>$headings</tr></thead><tbody>")
     for i in 0..runs.len() {
         let b = runs[i]
@@ -182,6 +184,6 @@ priv fn dashboard(runs: Vec<Batch>) -> str {
         }
         out.push("</tr>")
     }
-    out.push("</tbody></table></div><footer>Metrics exclude judge and embedding calls. Rates are supplied by the suite. Unknown costs mean pricing or usage is missing. Replay timings come from saved recordings.</footer></main></body></html>")
+    out.push("</tbody></table></div><footer>Rates are supplied by the suite. Unknown costs mean pricing or usage is missing. Replay timings come from saved recordings.</footer></main></body></html>")
     out
 }

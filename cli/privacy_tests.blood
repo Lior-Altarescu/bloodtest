@@ -1,0 +1,62 @@
+namespace bloodtest
+
+test "private fields are suppressed before encoding and IDs stay distinct" {
+    let p = Privacy {}
+    for value in ["example@example.invalid", "+1 (202) 555-0100", "4111 1111 1111 1111", "sk-example", "Bearer demo", "customer-abc", "usr_abc", "000-00-0000", "safe\n::notice::hi"] {
+        assert public_text(value,p) == "[redacted]"
+        assert public_label(value,p) != value
+        assert public_label(value,p) == public_label(value,p)
+    }
+    assert public_label("usr_one",p) != public_label("usr_two",p)
+    assert public_label("direct",p) == "direct"
+}
+
+test "strict privacy and custom field patterns are parsed before dispatch" {
+    let p = Privacy {}
+    let args = privacy_options(["ci","fixture.yaml","--redact","team-[0-9]+", "--redact","canary"],mut p)?
+    assert args.len()==2
+    assert public_text("id: team-12",p)=="[redacted]"
+    assert public_text("this canary",p)=="[redacted]"
+    assert public_text("this value",p)=="this value"
+    assert (try privacy_options(["run","a","--redact","["],mut p)).is_err()
+    assert (try privacy_options(["run","a","--include-text","--privacy","strict"],mut p)).is_err()
+    assert public_text("this value",Privacy { strict:true })=="[redacted]"
+}
+
+test "redacted results still compare with a saved baseline" {
+    let trial = Trial { id:"user-b",returned_model:"model@example.invalid",prompt:.Some("private-input"),answer:.Some("private-output"),status:"pass" }
+    let stats = Stats { provider:"openai",model:"demo",label:"user-a",trials:[trial],passed:1 }
+    let b = Batch { name:"suite@example.invalid",run_id:"run-1",started:"now",mode:"replay",dataset_hash:"same",suite_hash:"sample",models:[stats] }
+    public_batch(mut b,Privacy {},false)
+    let raw = std.json.encode(b)
+    let old = std.json.decode<Batch>(raw)?
+    let g = gate_models(b,Policy {})
+    previous_gate(mut g,b,old)?
+    assert g.exit_code==0
+    for output in [raw,std.json.encode(g),gate_summary(g),junit(g),board(b),dashboard([b])] {
+        for needle in ["example.invalid","user-a","user-b","private-input","private-output"] {
+            assert !output.contains(needle)
+        }
+    }
+}
+
+test "history and baselines only restore validated suite identifiers" {
+    let s = parse_suite(PAIR, ".")?
+    let t = Trial {id:"color",returned_model:"internal-revision",status:"pass"}
+    let models: Vec<Stats> = []
+    for target in s.models {
+        models.push(Stats {provider:target.provider.name(),model:target.model.clone(),label:target.label.clone(),trials:[t.clone()],passed:1})
+    }
+    let b = Batch {name:s.name.clone(),run_id:"run-1",started:"now",mode:"replay",dataset_hash:dataset_revision(s),suite_hash:"sample",models}
+    let summary = private_summary(b)
+    assert !summary.contains("color") && !summary.contains("internal-revision") && !summary.contains("Compatibility")
+    let saved = std.json.decode<Batch>(summary)?
+    normalize_ids(mut saved,s,Privacy {},true)?
+    assert saved.name==s.name && saved.models[0].trials[0].id=="color"
+    normalize_ids(mut saved,s,Privacy {strict:true},false)?
+    assert saved.models[0].trials[0].id!="color"
+    normalize_ids(mut saved,s,Privacy {},false)?
+    assert saved.models[0].trials[0].id=="color"
+    saved.models[0].trials[0].id="wrong"
+    assert (try normalize_ids(mut saved,s,Privacy {},false)).is_err()
+}

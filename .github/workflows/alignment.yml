@@ -42,6 +42,8 @@ jobs:
           echo "PREVIOUS=$previous" >> "$GITHUB_ENV"
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Test the complete dependency set
+        id: compatibility
+        continue-on-error: ${{ matrix.track == 'preview' }}
         run: |
           set -euo pipefail
           sdk=$(bash .github/setup-sdk.sh)
@@ -68,7 +70,12 @@ jobs:
           else
             echo 'Already aligned.' >> "$GITHUB_STEP_SUMMARY"
           fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - if: steps.compatibility.outcome == 'failure' && matrix.track == 'preview'
+        run: |
+          echo "::warning::Experimental upstream packages failed compatibility checks. Retain the stable lockfile."
+          echo "Preview failed. See compatibility logs. No update produced." >> "$GITHUB_STEP_SUMMARY"
+      - if: steps.compatibility.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: alignment-${{ matrix.track }}
           path: ${{ runner.temp }}/alignment.patch

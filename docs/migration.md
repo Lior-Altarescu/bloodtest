@@ -22,10 +22,11 @@ The included export is synthetic. Inspect [the input](../fixtures/compat.yaml) a
 | YAML with ordered providers and prompts | Forms a prompt-first matrix of 1–8 variants. Supports explicit `openai:responses:MODEL` and `openrouter:MODEL`. Check routing and generation defaults before sending requests. |
 | Text prompts and file references | Accepts plain strings and relative `file://` text or Markdown files. Templates interpolate scalar `{{name}}` variables once. No filters, code, conversation arrays or control flow. |
 | Tests | Inline list, one relative YAML file, a list of YAML files or a directory wildcard ending in `/*.yaml`. File names sort lexically. IDs use test order starting at case-1. |
-| Variables | Literal defaultTest.vars plus per-test overrides. Map `input` to the native input field. Additional variables go under vars. |
+| Variables | Literal defaultTest.vars plus per-test overrides. Map `input` to the native input field. Additional variables go under vars. Both inherited and local text checks can use `{{word}}` in scalar or list expectations. The importer resolves them once per case before writing YAML. File references in variables and nested templates block conversion. |
 | Assertions | equals, is-json without a schema, contains, not-contains, icontains, not-icontains, contains-any, contains-all, icontains-any, icontains-all, starts-with. Positive integer weights up to 10000. |
 | Shared checks | Supported `defaultTest.assert` rules apply to every case before local checks, including external files. Each inherited check counts toward the 64-check limit per case. |
-| Custom code or other grading defaults | Blocked. No automatic rewriting of JavaScript, thresholds, external tools, webhooks, regex dialects or model rubrics. |
+| [Weighted thresholds](https://www.promptfoo.dev/docs/configuration/expected-outputs/) | `defaultTest.threshold` and per-test `threshold` map to integer `min_percent`. Use 0 to 1 with at most two decimal places. For example, `0.75` becomes 75. Finer precision blocks conversion. |
+| Custom code or other grading defaults | Blocked. No automatic rewriting of JavaScript, assertion-specific thresholds, external tools, webhooks, regex dialects or model rubrics. |
 | Labels | Provider labels and metric names are omitted. Description becomes a case title. Inspect stable identifiers before comparing history. |
 | Output export | A JSON object with results.results rows. Require testIdx, provider.id, the exact rendered string in prompt.raw and a string response.output. Match every case and variant exactly once. Ambiguous, incomplete or stale results fail. Integer latencyMs can be preserved. Original scores, costs and provider usage are discarded. |
 

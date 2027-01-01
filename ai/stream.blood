@@ -3,14 +3,14 @@ namespace ai
 /// Return false from on_text to cancel. Only response.completed commits the result.
 pub fn Client.stream(c: Client, request: Request, on_text: |str| -> bool) -> Reply needs { http.Client } fails { Error } {
     let req = prepare(c, request, true)?
-    let opened = http.Client.open(req) catch { e => fail Error.Transport }
+    let opened = http.Client.open(req) catch { e => fail transport_error(e) }
     let (status, _, body) = http.OpenedResponse.into_parts(move opened)
     defer http.Client.close_body_quiet(move body)
     if status < 200 || status >= 300 { fail Error.Http { status } }
     let parser = http.SseParser.new()
     let left: u64 = req.max_response_bytes
     loop {
-        let chunk = http.Client.read_body(mut body, 16_384) catch { e => fail Error.Transport }
+        let chunk = http.Client.read_body(mut body, 16_384) catch { e => fail transport_error(e) }
         if chunk.data.len() > left { fail .TooLarge }
         left -= chunk.data.len()
         let at: u64 = 0
@@ -27,7 +27,8 @@ pub fn Client.stream(c: Client, request: Request, on_text: |str| -> bool) -> Rep
                     let .Some(result) = v.get_view("response") else { fail .InvalidResponse }
                     return decode(result)?
                 }
-                "response.failed" | "response.incomplete" | "error" => fail .Incomplete
+                "response.failed" | "error" => fail .ProviderFailure
+                "response.incomplete" => fail .Incomplete
                 "response.refusal.delta" => fail .Refused
                 _ => ()
             }

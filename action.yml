@@ -50,6 +50,7 @@ runs:
       id: build
       run: |
         set -euo pipefail
+        umask 077
         work=$(mktemp -d "$RUNNER_TEMP/bloodtest.XXXXXXXX")
         cd "$GITHUB_ACTION_PATH"
         sdk=$(bash .github/setup-sdk.sh)
@@ -75,14 +76,15 @@ runs:
         MAX_COST: ${{ inputs.max-cost-microusd }}
       run: |
         set -euo pipefail
+        umask 077
         unset OPENAI_API_KEY OPENROUTER_API_KEY GEMINI_API_KEY ANTHROPIC_API_KEY BLOODTEST_CHAT_URL BLOODTEST_CHAT_KEY
         cd "$GITHUB_WORKSPACE"
         if [[ -n "$BASE_RECORDINGS" ]]; then
-          "$WORK/be" diff "$SUITE" --base "$BASE_RECORDINGS" --json > "$WORK/plan.json"
+          "$WORK/be" diff "$SUITE" --privacy strict --base "$BASE_RECORDINGS" --json > "$WORK/plan.json"
           jq -er '"reusable=\(.reused)"' "$WORK/plan.json" >> "$GITHUB_OUTPUT"
           jq -r '"### BloodTest request preview\n\n\(.reused) of \(.total) reusable. \(.fresh | length) fresh generations would be needed. This check runs entirely offline.\n"' "$WORK/plan.json" >> "$GITHUB_STEP_SUMMARY"
         fi
-        args=(ci "$SUITE" --out "$WORK/reports" --min-pass "$MIN_PASS" --max-regressions "$MAX_REG")
+        args=(ci "$SUITE" --privacy strict --out "$WORK/reports" --min-pass "$MIN_PASS" --max-regressions "$MAX_REG")
         if [[ -n "$BASELINE" ]]; then args+=(--baseline "$BASELINE"); fi
         if [[ -n "$REPLAY" ]]; then args+=(--replay "$REPLAY"); fi
         if [[ -n "$MAX_P95" ]]; then args+=(--max-p95-ms "$MAX_P95"); fi

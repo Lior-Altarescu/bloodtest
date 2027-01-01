@@ -78,14 +78,15 @@ priv fn inline_suite(doc: yaml.Doc, base: str) -> Suite fails { Problem } {
     for i in 0..n {
         let .Some(node) = doc.at(items, i) else { fail .Format }
         let at = "case ${i + 1}"
-        known(doc, node, ["id", "title", "input", "contains", "baseline", "candidate", "evidence", "assertions", "vars", "min_percent"], at)?
+        known(doc, node, ["id", "title", "input", "conversation", "contains", "baseline", "candidate", "evidence", "assertions", "vars", "min_percent"], at)?
         let id = scalar(doc, node, "id", at)?
-        if ids.contains(id) { fail Problem.Detail { msg: "Duplicate case ID '$id'." } }
+        if ids.contains(id) { fail Problem.Detail { msg: "Duplicate case ID at $at." } }
         ids.insert(id.clone(), true)
         let title = if doc.get(node, "title") is .Some(_) { scalar(doc, node, "title", at)? } else { id.clone() }
         let vars = bindings(doc,node)?
         for v in vars { if v.key == "input" { fail Problem.Detail { msg:"Set input on the case, outside vars." } } }
-        let input = scalar(doc, node, "input", at)?
+        let conversation = doc.get(node,"conversation").is_some()
+        let input = if conversation { scripted_input(doc,node,at)? } else { scalar(doc,node,"input",at)? }
         let min_percent = threshold(doc,node)?
         let assertions = rules(doc, node, at)?
         let contains = if assertions.is_empty() || doc.get(node,"contains").is_some() { scalar(doc, node, "contains", at)? } else { "" }
@@ -103,7 +104,7 @@ priv fn inline_suite(doc: yaml.Doc, base: str) -> Suite fails { Problem } {
         }
         let baseline = if models.is_empty() { recording_path(doc, node, "baseline", at, base)? } else { "" }
         let candidate = if models.is_empty() { recording_path(doc, node, "candidate", at, base)? } else { "" }
-        cases.push(Entry { vars, spec: Case { id, input, min_percent, contains, assertions, evidence }, title, baseline, candidate })
+        cases.push(Entry { vars, spec: Case { id, input, conversation, min_percent, contains, assertions, evidence }, title, baseline, candidate })
     }
     let suite = Suite { name, cases, models }
     check_inputs(suite)?

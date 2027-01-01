@@ -10,6 +10,7 @@ priv struct Rule {
 
 @derive(std.Json)
 priv struct Case {
+    pub conversation: bool = false
     pub id: str
     pub input: str
     pub min_percent: u64 = 100
@@ -33,6 +34,7 @@ priv struct Ledger {
 
 @derive(std.Json)
 priv struct Recording {
+    pub conversation: bool = false
     pub endpoint_id: str = ""
     pub version: u64
     pub case_id: str
@@ -69,7 +71,7 @@ priv fn validate(c: Case) fails { Problem } {
 
 priv fn grade(c: Case, r: Recording) -> Score fails { Problem } {
     validate(c)?
-    if r.version != 1 || r.case_id != c.id || c.input != r.input { fail .Mismatch }
+    if r.version != 1 || r.case_id != c.id || c.input != r.input || c.conversation != r.conversation { fail .Mismatch }
     if r.provider.is_empty() || r.reply.model.is_empty() { fail .Format }
     let expected: Option<u64> = .None
     let observed: Option<u64> = .None

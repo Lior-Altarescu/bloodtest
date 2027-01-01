@@ -1,6 +1,7 @@
 namespace bloodtest
 
 priv struct Target {
+    pub loopback: bool = false
     pub endpoint_id: str = ""
     pub label: str = ""
     pub prompt: str = "{{input}}"
@@ -78,11 +79,34 @@ priv fn targets(doc: yaml.Doc, root: yaml.NodeId) -> Vec<Target> fails { Problem
 
 /// A cent per million tokens equals ten nanodollars per token.
 priv fn estimate(t: Target, usage: Option<ai.Usage>) -> Option<u64> {
+    token_price(t.input_rate,t.output_rate,usage)
+}
+
+priv fn token_price(input_rate: Option<u64>, output_rate: Option<u64>, usage: Option<ai.Usage>) -> Option<u64> {
     let .Some(u) = usage else { return .None }
-    let .Some(a) = t.input_rate else { return .None }
-    let .Some(b) = t.output_rate else { return .None }
-    if u.input_tokens > 100_000_000 || u.output_tokens > 100_000_000 { return .None }
+    let .Some(a) = input_rate else { return .None }
+    let .Some(b) = output_rate else { return .None }
+    if a>1_000_000 || b>1_000_000 || u.input_tokens > 100_000_000 || u.output_tokens > 100_000_000 { return .None }
+    if u.input_tokens + u.output_tokens != u.total_tokens { return .None }
     .Some(10 * (u.input_tokens * a + u.output_tokens * b))
+}
+
+priv fn grading_price(c: Case, r: Recording) -> Option<u64> {
+    let sum: u64 = 0
+    for a in c.assertions {
+        if a.kind=="judge" {
+            let .Some(j) = r.assessment else { return .None }
+            let .Some(cost) = token_price(a.input_rate,a.output_rate,j.usage) else { return .None }
+            sum+=cost
+        }
+        if a.kind=="similarity" {
+            let .Some(v) = r.embeddings else { return .None }
+            let .Some(n) = v.input_tokens else { return .None }
+            let .Some(cost) = token_price(a.input_rate,.Some(0),.Some(ai.Usage { input_tokens:n, output_tokens:0, total_tokens:n })) else { return .None }
+            sum+=cost
+        }
+    }
+    .Some(sum)
 }
 
 @derive(std.Json)
@@ -99,6 +123,8 @@ priv struct Trial {
     pub status: str
     pub returned_model: str = ""
     pub latency_us: Option<u64> = .None
+    pub generation_cost_nanos: Option<u64> = .None
+    pub grading_cost_nanos: Option<u64> = .None
     pub cost_nanos: Option<u64> = .None
     pub usage: Option<ai.Usage> = .None
     pub error: str = ""
@@ -137,6 +163,7 @@ priv fn failure(id: str, msg: str) -> Trial {
 }
 
 priv fn measure(t: Target, c: Case, r: Recording) -> Trial {
+    if !t.endpoint_id.is_empty() && t.endpoint_id!=r.endpoint_id { return failure(c.id, "Wrong chat endpoint") }
     let requested = r.requested_model.clone().unwrap_or(r.reply.model.clone())
     if r.provider != t.provider.name() || requested != t.model { return failure(c.id, "Wrong provider or model") }
     let score = match (try grade(c, r)) {
@@ -147,9 +174,18 @@ priv fn measure(t: Target, c: Case, r: Recording) -> Trial {
             _ => "Invalid recording"
         })
     }
+    let generation=estimate(t,score.usage)
+    let grading=grading_price(c,r)
+    let total: Option<u64> = .None
+    if generation is .Some(x) { if grading is .Some(y) { total=.Some(x+y) } }
     Trial { id: c.id.clone(), status: if score.passed { "pass" } else { "fail" },
         returned_model: r.reply.model.clone(), latency_us: r.latency_us,
-        findings: score.findings.clone(), usage: score.usage, cost_nanos: estimate(t, score.usage) }
+        findings: score.findings.clone(), usage: score.usage, cost_nanos:total, generation_cost_nanos:generation, grading_cost_nanos:grading }
+}
+
+priv fn add_cost(a: u64, b: u64) -> Option<u64> {
+    if 18_446_744_073_709_551_615u64-a < b { return .None }
+    .Some(a+b)
 }
 
 priv fn aggregate(mut model: Stats) {
@@ -159,12 +195,14 @@ priv fn aggregate(mut model: Stats) {
     for item in model.trials {
         if item.status == "pass" { model.passed += 1 }
         if item.status == "error" { model.errors += 1 }
-        if item.cost_nanos is .Some(cost) { sum += cost } else { priced = false }
+        if item.cost_nanos is .Some(cost) {
+            if add_cost(sum,cost) is .Some(next) { sum=next } else { priced=false }
+        } else { priced = false }
         if item.latency_us is .Some(us) { times.push(us) }
     }
     if priced { model.cost_nanos = .Some(sum) }
     let n = times.len()
-    if n > 0 {
+    if n > 0 && n==model.trials.len() {
         times.sort()
         model.p50_us = .Some(times[(n - 1) / 2])
         model.p95_us = .Some(times[(95 * n - 1) / 100])

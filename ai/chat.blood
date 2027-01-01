@@ -2,13 +2,14 @@ namespace ai
 
 /// Credentials and the full URL are supplied by the operator, never by the suite.
 pub fn Client.chat_endpoint(url: str, move key: str) -> Client fails { Error } {
+    let _ = http.parse_url(url) catch { e => fail Error.InvalidRequest }
     if !url.starts_with("https://") && !url.starts_with("http://127.0.0.1:") && !url.starts_with("http://localhost:") { fail .InvalidRequest }
     if url.contains("@") || url.contains("#") || url.contains("?") || url.contains("\\") || !url.ends_with("/chat/completions") { fail .InvalidRequest }
     Client { provider:.Chat, endpoint:url.clone(), key:std.Redacted.new(move key) }
 }
 
 @derive(std.Json)
-priv struct Turn {
+pub struct Turn {
     pub role: str
     pub content: str
 }
@@ -30,6 +31,7 @@ priv fn chat_request(c: Client, r: Request) -> http.ClientRequest fails { Error 
         _ => fail .InvalidRequest
     }
     let payload = ChatBody { model:r.model.clone(), messages:[Turn {role:"user",content:r.input.clone()}], max_tokens:r.max_output_tokens }
+    if !r.messages.is_empty() { payload.messages = r.messages.clone() }
     let req = http.ClientRequest.post(url).with_json_body(std.json.encode(payload))
         .with_timeout(http.ClientTimeout { total_ms:120_000, idle_ms:60_000 }).with_max_response_bytes(8_388_608)
     if c.key.expose().is_empty() || c.provider == .Ollama { return req }
@@ -45,13 +47,16 @@ priv struct ChatUsage {
 
 priv fn chat_reply(raw: str) -> Reply fails { Error } {
     let doc = std.json.Value.parse(raw) catch { e => fail Error.InvalidResponse }
+    check_error(doc)?
     let model = field(doc,"model")?
+    if model.trim().is_empty() { fail .InvalidResponse }
     let .Some(choices) = doc.get_view("choices") else { fail .InvalidResponse }
     let .Some(first) = choices.at_view(0) else { fail .InvalidResponse }
     if field(first,"finish_reason")? != "stop" { fail .Incomplete }
     let .Some(msg) = first.get_view("message") else { fail .InvalidResponse }
     if msg.get_view("refusal") is .Some(refusal) { if !refusal.is_null() { fail .Refused } }
     let text = field(msg,"content")?
+    if text.trim().is_empty() { fail .InvalidResponse }
     let reply = Reply { model, text }
     if doc.get_view("usage") is .Some(v) {
         if !v.is_null() {

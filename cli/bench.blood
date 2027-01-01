@@ -3,15 +3,22 @@ namespace bloodtest
 priv fn file_name(m: u64, i: u64) -> str { "m${m+1}-c${i+1}.json" }
 
 priv fn fetch_one(client: ai.Client, target: Target, c: Case, path: str) -> Trial needs { http.Client, std.sys.Clock, std.sys.Fs } fails { Problem } {
-    let req = ai.Request { model: target.model.clone(), input: c.input.clone() }
+    let req = case_request(target,c)?
     let started = std.sys.Clock.now()
     let reply = client.generate(req) catch { e => return failure(c.id, std.text.show(e)) }
     let elapsed = (std.sys.Clock.now() - started) / 1000
-    let r = Recording { version: 1, case_id: c.id.clone(), input: c.input.clone(), provider: target.provider.name(),
-        endpoint_id:target.endpoint_id.clone(), requested_model: .Some(target.model.clone()), latency_us: .Some(elapsed), reply }
+    finish_one(client,target,c,path,reply,.Some(elapsed))?
+}
+
+priv fn finish_one(client: ai.Client, target: Target, c: Case, path: str, move reply: ai.Reply, latency: Option<u64>) -> Trial needs { http.Client, std.sys.Fs } fails { Problem } {
+    let r = Recording { version: 1, conversation:c.conversation, case_id: c.id.clone(), input: c.input.clone(), provider: target.provider.name(),
+        endpoint_id:target.endpoint_id.clone(), requested_model: .Some(target.model.clone()), latency_us: latency, reply }
     let grading = try collect_grades(client, c, mut r)
     write_data(path, std.json.encode(r))?
-    if grading.is_err() { return failure(c.id, "Grading request failed or returned an invalid result") }
+    if grading is .Err(problem) {
+        if problem is .Model { error } { return failure(c.id, "Grading: ${std.text.show(error)}") }
+        return failure(c.id, "Grading request failed or returned an invalid result")
+    }
     measure(target, c, r)
 }
 
@@ -33,7 +40,13 @@ priv fn run_matrix(s: Suite, hash: str, root: str, source: str, clients: Vec<ai.
 
 priv fn run_incremental(s: Suite, hash: str, root: str, source: str, clients: Vec<ai.Client>, reuse: str) -> Batch
     needs { std.sys.Fs, std.sys.Clock, http.Client } fails { Problem } {
+    run_controlled(s,hash,root,source,clients,reuse,1,true)?
+}
+
+priv fn run_controlled(s: Suite, hash: str, root: str, source: str, clients: Vec<ai.Client>, reuse: str, concurrency: u64, save_summary: bool) -> Batch
+    needs { std.sys.Fs, std.sys.Clock, http.Client } fails { Problem } {
     let online = source.is_empty()
+    if concurrency==0 || concurrency>8 || (concurrency>1 && (!online || !reuse.is_empty())) { fail .Arguments }
     if !reuse.is_empty() {
         if !online { fail .Arguments }
         reusable_suite(s,reuse)?
@@ -51,11 +64,29 @@ priv fn run_incremental(s: Suite, hash: str, root: str, source: str, clients: Ve
     for m in 0..s.models.len() {
         let target = s.models[m]
         let stats = Stats { label: target.label.clone(), provider: target.provider.name(), model: target.model.clone(), trials: [] }
+        let wave: Vec<Result<ai.Reply, ai.Error>> = []
         for i in 0..s.cases.len() {
             let c = s.cases[i].spec.clone()
             c.input = render_input(target, s.cases[i])?
             let file = file_name(m, i)
-            let trial = if online {
+            let trial = if concurrency>1 {
+                let slot = i % concurrency
+                if slot==0 {
+                    let requests: Vec<ai.Request> = []
+                    for j in i..(i+concurrency) {
+                        if j>=s.cases.len() { break }
+                        let next = s.cases[j].spec.clone()
+                        next.input = render_input(target,s.cases[j])?
+                        requests.push(case_request(target,next)?)
+                    }
+                    wave = clients[m].generate_batch(requests) catch { e => fail Problem.Model { error:e } }
+                }
+                // The batch API supplies no per-request latency. Never report a batch time as a sample.
+                match wave[slot] {
+                    .Ok(reply) => finish_one(clients[m],target,c,std.path.join(dir,file),reply.clone(),.None)?
+                    .Err(e) => failure(c.id,std.text.show(e))
+                }
+            } else if online {
                 let hit: Option<Recording> = if reuse.is_empty() { .None } else { reusable(target,c,std.path.join(reuse,file)) }
                 if hit is .Some(r) {
                     write_data(std.path.join(dir,file),std.json.encode(r))?
@@ -77,7 +108,7 @@ priv fn run_incremental(s: Suite, hash: str, root: str, source: str, clients: Ve
         models.push(stats)
     }
     let batch = Batch { dataset_hash: dataset_revision(s), name: s.name.clone(), run_id, started: std.time.format_rfc3339(now), mode, suite_hash: hash.clone(), models }
-    write_data(std.path.join(dir, "summary.json"), std.json.encode(batch))?
+    if save_summary { write_data(std.path.join(dir, "summary.json"), private_summary(batch))? }
     batch
 }
 
@@ -99,20 +130,31 @@ priv fn read_history(root: str, hash: str, mode: str, s: Suite) -> Vec<Batch> ne
     }
     names.sort()
     let out: Vec<Batch> = []
+    let expected=dataset_revision(s)
     for name in names {
         let path = std.path.join(std.path.join(root, name), "summary.json")
         if (try std.sys.Fs.stat(path)).is_err() { continue }
         let raw = read(path)?
         let b = std.json.decode<Batch>(raw) catch { e => fail Problem.Detail { msg: "Invalid history file at $path." } }
-        if b.suite_hash != hash || b.mode != mode { continue }
-        if b.models.len() != s.models.len() || b.run_id != name { fail .Format }
+        if b.suite_hash != hash || b.mode != mode || b.dataset_hash!=expected { continue }
+        normalize_ids(mut b,s,Privacy {},true)?
+        let started=std.time.parse_rfc3339(b.started) catch { e => fail Problem.Format }
+        if b.models.len() != s.models.len() || b.run_id != name || name!="run-${started.ns}" ||
+            b.started!=std.time.format_rfc3339(started) || b.name!=s.name { fail .Format }
         for i in 0..b.models.len() {
             let m = b.models[i]
             if m.label != s.models[i].label || m.model != s.models[i].model || m.provider != s.models[i].provider.name() ||
                 m.trials.len() != s.cases.len() || m.passed > m.trials.len() { fail .Mismatch }
+            let passed:u64=0
+            let errors:u64=0
             for j in 0..m.trials.len() {
-                if m.trials[j].id != s.cases[j].spec.id { fail .Mismatch }
+                let trial=m.trials[j]
+                if trial.id != s.cases[j].spec.id || trial.prompt.is_some() || trial.answer.is_some() { fail .Mismatch }
+                if trial.status=="pass" { passed+=1 }
+                else if trial.status=="error" { errors+=1 }
+                else if trial.status!="fail" { fail .Format }
             }
+            if m.passed!=passed || m.errors!=errors { fail .Mismatch }
         }
         if !out.is_empty() {
             let prior = out[out.len()-1]
@@ -132,7 +174,7 @@ priv fn read_history(root: str, hash: str, mode: str, s: Suite) -> Vec<Batch> ne
 priv fn dataset_revision(s: Suite) -> str {
     let data = s.dataset_hash.clone()
     for entry in s.cases {
-        data.push(fingerprint(std.json.encode(entry.spec)))
+        data.push(case_fingerprint(entry.spec))
         data.push(fingerprint(std.json.encode(entry.vars)))
     }
     fingerprint(data)

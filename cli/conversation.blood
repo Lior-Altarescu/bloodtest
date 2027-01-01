@@ -1,0 +1,46 @@
+namespace bloodtest
+
+/// Store a canonical transcript for exact replay. Only the final response is generated.
+priv fn scripted_input(doc: yaml.Doc, node: yaml.NodeId, at: str) -> str fails { Problem } {
+    if doc.get(node,"input").is_some() { fail Problem.Detail { msg:"$at must choose input or conversation." } }
+    let list = required(doc,node,"conversation",at)?
+    let n = doc.child_count(list)
+    if doc.kind(list)!=.Seq || n<3 || n>31 || n%2==0 {
+        fail Problem.Detail { msg:"$at.conversation needs 3 to 31 alternating messages ending with a user." }
+    }
+    let turns: Vec<ai.Turn> = []
+    for i in 0..n {
+        let .Some(item) = doc.at(list,i) else { fail .Format }
+        let loc = "$at.conversation message ${i+1}"
+        known(doc,item,["role","content"],loc)?
+        let role = scalar(doc,item,"role",loc)?
+        let expected = if i%2==0 { "user" } else { "assistant" }
+        if role!=expected { fail Problem.Detail { msg:"$loc must have role $expected." } }
+        turns.push(ai.Turn { role, content:scalar(doc,item,"content",loc)? })
+    }
+    encode_turns(turns)?
+}
+
+priv fn encode_turns(turns: Vec<ai.Turn>) -> str fails { Problem } {
+    let text = std.json.encode(turns)
+    if text.len()>8_388_608 { fail .Format }
+    text
+}
+
+priv fn render_conversation(target: Target, entry: Entry) -> str fails { Problem } {
+    let turns = std.json.decode<Vec<ai.Turn>>(entry.spec.input) catch { e => fail Problem.Format }
+    if turns.is_empty() || !target.prompt.contains("{{input}}") {
+        fail Problem.Detail { msg:"Conversation prompts must include {{input}} for the last turn." }
+    }
+    let last = turns.len()-1
+    let vars = entry.vars.clone()
+    vars.push(Binding { key:"input", value:turns[last].content.clone() })
+    turns[last].content = substitute(target.prompt,vars)?
+    encode_turns(turns)?
+}
+
+priv fn case_request(target: Target, c: Case) -> ai.Request fails { Problem } {
+    if !c.conversation { return ai.Request {model:target.model.clone(),input:c.input.clone()} }
+    let messages = std.json.decode<Vec<ai.Turn>>(c.input) catch { e => fail Problem.Format }
+    ai.Request {model:target.model.clone(), input:"", messages}
+}

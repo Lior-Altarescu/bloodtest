@@ -37,7 +37,7 @@ priv fn substitute(pattern: str, vars: Vec<Binding>) -> str fails { Problem } {
                 break true
             }
         } else { false }
-        if !found { fail Problem.Detail { msg: "Unknown template variable '$key'." } }
+        if !found { fail Problem.Detail { msg: "Unknown template variable." } }
         if out.len() > 8_388_608 { fail .Format }
         pos = end+2
     }
@@ -47,6 +47,7 @@ priv fn substitute(pattern: str, vars: Vec<Binding>) -> str fails { Problem } {
 }
 
 priv fn render_input(target: Target, entry: Entry) -> str fails { Problem } {
+    if entry.spec.conversation { return render_conversation(target,entry)? }
     let vars = entry.vars.clone()
     vars.push(Binding { key:"input", value:entry.spec.input.clone() })
     let text = substitute(target.prompt,vars)?

@@ -1,0 +1,193 @@
+namespace bloodtest
+
+// Whole-field suppression avoids partial tokens and operates before HTML/JSON encoding.
+// Stable pseudonyms preserve baseline identity. They are linkable, not anonymous.
+priv struct Privacy {
+    pub strict: bool = false
+    pub patterns: Vec<regex.Matcher> = []
+}
+
+priv fn privacy_options(args: Vec<str>, mut privacy: Privacy) -> Vec<str> fails { Problem } {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    let include_text = false
+    while i < args.len() {
+        let flag = args[i]
+        i += 1
+        if i > 1 && flag == "--privacy" {
+            if i == args.len() || args[i] != "strict" || privacy.strict {
+                fail Problem.Detail { msg: "Use --privacy strict once." }
+            }
+            privacy.strict = true
+            i += 1
+        } else if i > 1 && flag == "--redact" {
+            if i == args.len() || args[i].is_empty() || args[i].starts_with("--") || args[i].len()>512 || privacy.patterns.len()>=8 {
+                fail Problem.Detail { msg: "Expected up to eight --redact patterns of 1 to 512 bytes." }
+            }
+            let re = regex.Matcher.compile(args[i],regex.CompileOptions {}) catch { e => fail Problem.Detail {msg:"Invalid --redact regex."} }
+            privacy.patterns.push(re)
+            i += 1
+        } else {
+            if flag == "--include-text" { include_text=true }
+            out.push(flag.clone())
+        }
+    }
+    if privacy.strict && include_text { fail Problem.Detail {msg:"--privacy strict does not allow --include-text."} }
+    out
+}
+
+priv fn sensitive(value: str, privacy: Privacy) -> bool {
+    if privacy.strict || value.contains("@") { return true }
+    for pattern in privacy.patterns { if regex.is_match(pattern,value) { return true } }
+    let bytes: [u8] = value
+    let digits: u64 = 0
+    let token: u64 = 0
+    for b in bytes {
+        if b < 32 || b == 127 { return true }
+        if b >= 48 && b <= 57 {
+            digits += 1
+            if digits >= 7 { return true }
+        } else if b != 32 && b != 40 && b != 41 && b != 43 && b != 45 && b != 46 && b != 47 {
+            digits = 0
+        }
+        if (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b==95 || b==45 {
+            token += 1
+            if token >= 32 { return true }
+        } else { token=0 }
+    }
+    let lower = std.text.lower(value)
+    for marker in ["sk-", "sk_", "ghp_", "gho_", "ghs_", "ghu_", "ghr_", "github_pat_", "akia", "asia", "aiza", "xox", "eyj", "bearer ", "authorization", "private key", "api_key", "api-key", "apikey", "api key", "password", "secret", "token=", "token:", "ssn", "customer-", "customer_", "customer:", "user_", "user:", "user-", "acct_", "acct-", "account-", "account_", "cust_", "cust-", "usr_", "usr-", "/users/", "/home/", "\\users\\"] {
+        if lower.contains(marker) { return true }
+    }
+    false
+}
+
+priv fn public_label(value: str, privacy: Privacy) -> str {
+    if value.is_empty() || !sensitive(value,privacy) { return value.clone() }
+    let digest = fingerprint(value)
+    "redacted-${digest[0..16]}"
+}
+
+priv fn public_text(value: str, privacy: Privacy) -> str {
+    if sensitive(value,privacy) { return "[redacted]" }
+    value.clone()
+}
+
+priv fn public_findings(mut rows: Vec<Finding>, privacy: Privacy) {
+    for i in 0..rows.len() {
+        rows[i].label = public_text(rows[i].label,privacy)
+        rows[i].detail = public_text(rows[i].detail,privacy)
+    }
+}
+
+priv fn public_score(mut score: Score, privacy: Privacy) {
+    score.model = public_label(score.model,privacy)
+    score.provider = public_label(score.provider,privacy)
+    public_findings(mut score.findings,privacy)
+}
+
+priv fn public_side(mut side: Side, privacy: Privacy) {
+    if side.score is .Some(score) {
+        let safe = score.clone()
+        public_score(mut safe,privacy)
+        side.score = .Some(safe)
+    }
+    if side.text is .Some(value) { side.text = .Some(public_text(value,privacy)) }
+}
+
+priv fn public_report(mut report: Report, privacy: Privacy) {
+    report.name = public_label(report.name,privacy)
+    for i in 0..report.rows.len() {
+        report.rows[i].id = public_label(report.rows[i].id,privacy)
+        report.rows[i].title = public_text(report.rows[i].title,privacy)
+        public_side(mut report.rows[i].baseline,privacy)
+        public_side(mut report.rows[i].candidate,privacy)
+    }
+}
+
+priv fn public_batch(mut batch: Batch, privacy: Privacy, include_text: bool) {
+    batch.name = public_label(batch.name,privacy)
+    for i in 0..batch.models.len() {
+        batch.models[i].label = public_label(batch.models[i].label,privacy)
+        batch.models[i].model = public_label(batch.models[i].model,privacy)
+        for j in 0..batch.models[i].trials.len() {
+            public_trial(mut batch.models[i].trials[j],privacy,include_text)
+        }
+    }
+}
+
+priv fn public_trial(mut trial: Trial, privacy: Privacy, include_text: bool) {
+    trial.id = public_label(trial.id,privacy)
+    trial.returned_model = public_label(trial.returned_model,privacy)
+    if !trial.error.is_empty() { trial.error = public_text(trial.error,privacy) }
+    public_findings(mut trial.findings,privacy)
+    if !include_text {
+        trial.prompt = .None
+        trial.answer = .None
+        return
+    }
+    if trial.prompt is .Some(value) { trial.prompt = .Some(public_text(value,privacy)) }
+    if trial.answer is .Some(value) { trial.answer = .Some(public_text(value,privacy)) }
+}
+
+// History can be copied independently from the private recordings. Never persist
+// suite strings in the summary. Rehydrate only from the matching local suite.
+priv fn private_summary(batch: Batch) -> str {
+    let safe = batch.clone()
+    let p = Privacy {strict:true}
+    safe.name = public_label(batch.name,p)
+    for i in 0..batch.models.len() {
+        safe.models[i].label = public_label(batch.models[i].label,p)
+        safe.models[i].model = public_label(batch.models[i].model,p)
+        for j in 0..batch.models[i].trials.len() {
+            let source = batch.models[i].trials[j]
+            safe.models[i].trials[j].id = public_label(source.id,p)
+            safe.models[i].trials[j].returned_model = public_label(source.returned_model,p)
+            safe.models[i].trials[j].prompt = .None
+            safe.models[i].trials[j].answer = .None
+            for k in 0..source.findings.len() {
+                if source.findings[k].label.starts_with("Judge · ") {
+                    safe.models[i].trials[j].findings[k].label = "Judge"
+                }
+            }
+        }
+    }
+    std.json.encode(safe)
+}
+
+priv fn same_label(saved: str, raw: str) -> bool {
+    saved == raw || saved == public_label(raw,Privacy { strict:true })
+}
+
+// Accept older, unmasked local history and baselines as well as strict exports.
+// Compare each source against the original value before normalizing identifiers.
+priv fn normalize_ids(mut b: Batch, s: Suite, privacy: Privacy, history: bool) fails { Problem } {
+    if b.models.len()!=s.models.len() { fail .Mismatch }
+    if history {
+        if !same_label(b.name,s.name) { fail .Mismatch }
+        b.name = s.name.clone()
+    }
+    for i in 0..b.models.len() {
+        let target = s.models[i]
+        if !same_label(b.models[i].label,target.label) || b.models[i].trials.len()!=s.cases.len() { fail .Mismatch }
+        if history {
+            if !same_label(b.models[i].model,target.model) { fail .Mismatch }
+            b.models[i].model = target.model.clone()
+            b.models[i].label = target.label.clone()
+        } else {
+            b.models[i].label = public_label(target.label,privacy)
+        }
+        for j in 0..s.cases.len() {
+            let id = s.cases[j].spec.id
+            if !same_label(b.models[i].trials[j].id,id) { fail .Mismatch }
+            if history {
+                b.models[i].trials[j].id = id.clone()
+                if same_label(b.models[i].trials[j].returned_model,target.model) {
+                    b.models[i].trials[j].returned_model = target.model.clone()
+                }
+            } else {
+                b.models[i].trials[j].id = public_label(id,privacy)
+            }
+        }
+    }
+}

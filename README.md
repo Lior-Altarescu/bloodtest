@@ -1,12 +1,31 @@
 # BloodEval
 
-Compare prompts and models on the same examples. See which answers broke, which improved and what each variant cost. Run a saved comparison offline or opt into live requests with OpenAI or OpenRouter.
+[![Offline checks](https://github.com/Lior-Altarescu/bloodeval/actions/workflows/check.yml/badge.svg)](https://github.com/Lior-Altarescu/bloodeval/actions/workflows/check.yml)
+[![AI regression gate](https://github.com/Lior-Altarescu/bloodeval/actions/workflows/bloodeval.yml/badge.svg)](https://github.com/Lior-Altarescu/bloodeval/actions/workflows/bloodeval.yml)
+
+[Promptfoo migration](docs/migration.md) · [CI integration](docs/automation.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+Compare prompts and models on the same examples. See which answers broke, which improved and what each variant cost. Run a saved comparison offline or opt into live requests with OpenAI, OpenRouter, Ollama, Gemini, Claude or a compatible chat endpoint.
 
 This experimental workspace contains the `bloodeval` CLI and [ai](ai), a reusable Responses API client for OpenAI and OpenRouter. Application code and tests are written in [Anomaly Blood](https://github.com/anomalyco/blood). The only external packages are from the official Blood repository. The package lock records their revisions.
 
+## Try it without an API key
+
+With a Linux x86-64 binary on PATH, try the returns assistant. The first answer promises a guaranteed refund. The revised answer cites the 30-day policy. Open report.html and inspect the rule that caught the difference.
+
+```sh
+bloodeval init returns-demo
+cd returns-demo
+bloodeval eval suite.yaml --replay answers --html report.html --include-text
+```
+
+The generated example is synthetic. The CLI needs no Node.js, Python or API key for replay. The [installer](install.sh) requires GitHub CLI access and a packaged main-branch build. Run `bash install.sh` from a reviewed checkout once that build is available. Otherwise build locally.
+
+Already have a Promptfoo suite? Run `bloodeval migrate promptfooconfig.yaml` for a read-only audit. [See supported configuration, JSONL imports, new providers and repeated runs](docs/migration.md). Custom scripts and unsupported rules block conversion.
+
 ## Build and try the CLI
 
-Use Blood 0.0.28 on Linux x86-64 with Clang 18. The [workflow](.github/workflows/check.yml) pins the compiler archive checksum. From this directory run
+Use Blood 0.0.30 on Linux x86-64 with Clang 18. The [workflow](.github/workflows/check.yml) pins the compiler archive checksum. From this directory run
 
 ```sh
 blood pkg fetch
@@ -29,7 +48,7 @@ Open **report.html**. Two prompts classify the same four reviews using one model
 
 ## Define an evaluation
 
-The [example suite](fixtures/prompts.yaml) pairs a [CSV dataset](fixtures/reviews.csv) with two prompts. Every variant runs against every row. Prompt order comes first, then model order. The first combination is the baseline. Use 2–8 combinations and 1–1000 cases.
+The [example suite](fixtures/prompts.yaml) pairs a [CSV dataset](fixtures/reviews.csv) with two prompts. Every variant runs against every row. Prompt order comes first, then model order. With multiple combinations the first is the baseline. A single combination is scored directly. Use 1–8 combinations and 1–1000 cases.
 
 ```yaml
 name: Review sentiment
@@ -69,6 +88,8 @@ Use `--include-text` with bench and HTML or JSON only when it is safe to share t
 
 ## Gate a pull request
 
+[Set up automatic baseline retrieval and optional status comments](docs/automation.md).
+
 The [BloodEval workflow](.github/workflows/bloodeval.yml) runs **AI regression gate** on every pull request and push to main. It checks the [prompt comparison](fixtures/prompts.yaml) using eight synthetic recordings. This checks committed fixtures. To catch changes to your own agent, generate fresh candidate recordings in an earlier CI step or commit updated snapshots with the change. Review baseline changes separately.
 
 The [reusable GitHub Action](action.yml) builds the CLI on Ubuntu x86-64. It uses no provider credentials. The first build downloads the checksum-pinned Blood toolchain and fetches locked packages. Scoring, policies and report generation are implemented in Blood.
@@ -93,7 +114,7 @@ jobs:
           max-regressions: '0'
 ```
 
-In another repository replace `./` with `Lior-Altarescu/bloodeval@<full-commit-sha>` and set the suite path relative to that repository. The repository hosting this action is private. Cross-repository use requires Actions access for the consuming repository. Set a distinct `artifact-name` for each action invocation. The check reports status. Making it mandatory for merging requires a separate branch rule.
+In another repository replace `./` with `Lior-Altarescu/bloodeval@<full-commit-sha>` and set the suite path relative to that repository. For private installations, grant the consuming repository Actions access. Set a distinct `artifact-name` for each action invocation. The check reports status. Making it mandatory for merging requires a separate branch rule.
 
 ### Policies and results
 
@@ -143,7 +164,7 @@ Try the [demo](fixtures/models.yaml) first. It uses three fictional models, synt
 ./bloodeval history fixtures/live.yaml --json
 ```
 
-The first model is the baseline. The other one to seven models are candidates. Each prompt and provider/model combination receives each input once in sequence, with a 512-token output limit and no SDK retries. Plain model suites omit the baseline and candidate file paths used by the two-recording workflow. Live text generation rejects ledger checks before sending requests. Supply independent evidence via replay for those checks.
+With multiple models, the first model is the baseline. A single model is the candidate. Each prompt and provider/model combination receives each input once in sequence, with a 512-token output limit and no SDK retries. Plain model suites omit the baseline and candidate file paths used by the two-recording workflow. Live text generation rejects ledger checks before sending requests. Supply independent evidence via replay for those checks.
 
 ### Read the results
 

@@ -57,10 +57,10 @@ Strict mode replaces labels and IDs with stable pseudonyms and refuses text expo
 
 ## Quick start
 
-Install **v0.5.0** on Linux x86-64. This command runs the [pinned installer](https://github.com/Lior-Altarescu/bloodtest/blob/65ebd9119fd0c90efc8adf10b5b0a943e337fc5b/install.sh). It needs Bash, curl, tar, sha256sum and a current authenticated GitHub CLI. It checks the archive digest and GitHub build attestation before installing to `~/.local/bin`.
+Install **v0.6.0** on Linux x86-64. This command runs the [pinned installer](https://github.com/Lior-Altarescu/bloodtest/blob/1251dd7c125e7a654530635129b7b0226c7a918f/install.sh). It needs Bash, curl, tar, sha256sum and a current authenticated GitHub CLI. It checks the archive digest and GitHub build attestation before installing to `~/.local/bin`.
 
 ```sh
-installer=$(curl -fsSL https://raw.githubusercontent.com/Lior-Altarescu/bloodtest/65ebd9119fd0c90efc8adf10b5b0a943e337fc5b/install.sh) && bash -c "$installer"
+installer=$(curl -fsSL https://raw.githubusercontent.com/Lior-Altarescu/bloodtest/1251dd7c125e7a654530635129b7b0226c7a918f/install.sh) && bash -c "$installer"
 ```
 
 From an empty directory, try one synthetic case.
@@ -74,13 +74,13 @@ bloodtest eval suite.yaml --replay answers --html report.html --include-text
 
 Open **report.html** to see why a guaranteed refund fails and an answer citing the 30-day policy passes. Replay runs locally without Node.js, Python or model credentials. Only use `--include-text` with answers you can share.
 
-**Source build preview.** The two new templates and per-candidate troubleshooting tips are available when building this branch. The published v0.5.0 CLI supports the returns demo above.
+**New in [v0.6.0](https://github.com/Lior-Altarescu/bloodtest/releases/tag/v0.6.0)** — Try the JSON routing and privacy templates below. The CLI now includes troubleshooting tips in CI summaries and HTML reports.
 
 ```sh
-./bloodtest init tickets --template json
-./bloodtest ci tickets/suite.yaml --replay tickets/answers --out tickets-report
-./bloodtest init orders --template privacy
-./bloodtest ci orders/suite.yaml --replay orders/answers --out orders-report
+bloodtest init tickets --template json
+bloodtest ci tickets/suite.yaml --replay tickets/answers --out tickets-report
+bloodtest init orders --template privacy
+bloodtest ci orders/suite.yaml --replay orders/answers --out orders-report
 ```
 
 The first template checks a JSON routing decision. The second catches an internal order reference in an otherwise plausible reply. Each baseline fails, and the revised reply passes. For a deliberate regression, replace the revised answer in `orders/answers/m2-c1.json` with `Please verify order REF-DEMO.` and rerun with a fresh output directory. Expect exit 1. A missing recording gives exit 2.
@@ -98,7 +98,7 @@ Already using Promptfoo? Run `bloodtest migrate promptfooconfig.yaml --html cove
 
 ## Install or build
 
-From a checkout, run `bash install.sh` to install [the verified release](https://github.com/Lior-Altarescu/bloodtest/releases/tag/v0.5.0). To build from source, use Blood 0.0.30 on Linux x86-64 with Clang 18. The [workflow](.github/workflows/check.yml) pins the compiler archive checksum. From this directory run
+From a checkout, run `bash install.sh` to install [the verified release](https://github.com/Lior-Altarescu/bloodtest/releases/tag/v0.6.0). To build from source, use Blood 0.0.30 on Linux x86-64 with Clang 18. The [workflow](.github/workflows/check.yml) pins the compiler archive checksum. From this directory run
 
 ```sh
 blood pkg fetch
@@ -193,7 +193,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: Lior-Altarescu/bloodtest@e4b5685c8d5161b60ec26d4cb4ee3c91dd9e5dcc # v0.5.0
+      - uses: Lior-Altarescu/bloodtest@508908355026ea3fa10019c0fc059081afb7443e # v0.6.0
         with:
           suite: fixtures/prompts.yaml
           replay: fixtures/prompts
@@ -201,7 +201,7 @@ jobs:
           max-regressions: '0'
 ```
 
-The example pins v0.5.0. Copy the [example suite](fixtures/prompts.yaml), [CSV](fixtures/reviews.csv) and [recordings](fixtures/prompts) into the same paths in your repository or supply your own. For private installations, grant the consuming repository Actions access. Set a distinct `artifact-name` for each action invocation. The check reports status. Making it mandatory for merging requires a separate branch rule.
+The example pins v0.6.0. Copy the [example suite](fixtures/prompts.yaml), [CSV](fixtures/reviews.csv) and [recordings](fixtures/prompts) into the same paths in your repository or supply your own. For private installations, grant the consuming repository Actions access. Set a distinct `artifact-name` for each action invocation. The check reports status. Making it mandatory for merging requires a separate branch rule.
 
 ### Policies and results
 

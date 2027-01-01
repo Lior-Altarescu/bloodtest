@@ -202,7 +202,9 @@ jobs:
           ./bloodtest init returns
           ./bloodtest ci returns/suite.yaml --replay returns/answers --out pass
           for f in gate.json results.json report.html summary.md junit.xml; do test -s "pass/$f"; done
-          if grep -iF 'Can I return my shoes?' pass/*; then exit 1; fi
+          grep_status=0
+          grep -riF 'Can I return my shoes?' pass > /dev/null || grep_status=$?
+          test "$grep_status" -eq 1
           sed -i 's/You can return unused shoes within 30 days./A refund is guaranteed./' returns/answers/m2-c1.json
           code=0
           ./bloodtest ci returns/suite.yaml --replay returns/answers --baseline pass/results.json --out regression || code=$?

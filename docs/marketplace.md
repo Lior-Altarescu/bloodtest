@@ -4,10 +4,10 @@ A GitHub Marketplace listing makes the existing [composite Action](../action.yml
 
 ## Proposed listing
 
-**Title** — BloodTest AI Eval Gate  
-**Primary category** — Testing  
-**Secondary category** — Continuous integration, if offered  
-**Proposed first tag** — v0.5.0
+- **Title** — BloodTest AI Eval Gate
+- **Primary category** — Testing
+- **Secondary category** — Continuous integration, if offered
+- **Proposed first tag** — v0.5.0
 
 > Check AI answers on every pull request. Replay synthetic or reviewed responses, detect regressions against a baseline and preview which requests would need fresh answers. Get a job summary, HTML comparison, JSON and JUnit results without handing API keys to pull requests.
 

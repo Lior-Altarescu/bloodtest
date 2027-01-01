@@ -93,3 +93,38 @@ test "migration report separates checks from verdicts and escapes labels" {
         assert audit_page(blocked).contains("javascript")
     }
 }
+
+test "never grade an exported error as an answer or create an incomplete directory" {
+    provide { std.sys.MemFs } {
+        let s = load_suite(migration(COMPAT,".")?.suite,".")?
+        let data = """
+            {"results":{"results":[{"testIdx":0,"provider":{"id":"openai:responses:test"},"prompt":{"raw":"Say hello in French to Kim"},"response":{"output":"Bonjour","error":null},"error":null}]}}
+            """
+        let failed = data.replace("},\"error\":null","},\"error\":\"timeout\"")
+        let nested = data.replace("\"Bonjour\",\"error\":null","\"Bonjour\",\"error\":\"incomplete\"")
+        for bad in [failed,nested,"{\"results\":{\"results\":[]}}"] {
+            assert (try import_answers(s,bad,false,"answers")).is_err()
+            assert (try std.sys.Fs.stat("answers")).is_err()
+        }
+        import_answers(s,data,false,"answers")?
+        assert (try import_answers(s,data,false,"answers")).is_err()
+    }
+}
+
+test "a mismatched or incomplete control invalidates historical comparisons" {
+    let control = Stats {provider:"openai",model:"a",trials:[Trial {id:"case",status:"pass"}],passed:1}
+    let b = Batch {name:"test",run_id:"new",started:"today",mode:"replay",dataset_hash:"cases",suite_hash:"v1",models:[control.clone(),control.clone()]}
+    let g = gate_models(b,Policy {})
+    let old = b.clone()
+    old.models[0].trials[0].status="error"
+    assert (try previous_gate(mut g,b,old)).is_err()
+    old.models[0].trials[0].status="pass"
+    old.models[0].trials[0].id="different"
+    assert (try previous_gate(mut g,b,old)).is_err()
+    old.models[0].trials[0].id="case"
+    old.mode="live"
+    assert (try previous_gate(mut g,b,old)).is_err()
+    old.mode="replay"
+    old.dataset_hash="different"
+    assert (try previous_gate(mut g,b,old)).is_err()
+}

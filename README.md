@@ -16,7 +16,7 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
-  <a href="docs/comparison.png">Report</a> &nbsp;·&nbsp;
+  <a href="https://lior-altarescu.github.io/bloodtest/">Interactive demo</a> &nbsp;·&nbsp;
   <a href="#benchmark-models-and-track-regressions">Models</a> &nbsp;·&nbsp;
   <a href="docs/migration.md">Promptfoo migration</a> &nbsp;·&nbsp;
   <a href="#gate-a-pull-request">CI</a>
@@ -51,6 +51,8 @@ Open **report.html** to see why a guaranteed refund fails and an answer citing t
 Already using Promptfoo? Run `bloodtest migrate promptfooconfig.yaml --html coverage.html` to inspect supported checks and manual work. [Read the compatibility matrix](docs/migration.md).
 
 [CI settings](docs/automation.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+[Roadmap and coverage gaps](docs/roadmap.md) · [Apache License 2.0](LICENSE) · [Blood runtime notices](notices/)
 
 ## Install or build
 

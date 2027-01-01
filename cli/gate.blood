@@ -143,14 +143,21 @@ priv fn gate_models(b: Batch, p: Policy) -> Gate {
 priv fn previous_gate(mut g: Gate, now: Batch, prev: Batch) fails { Problem } {
     if now.dataset_hash.is_empty() || now.dataset_hash != prev.dataset_hash ||
         now.mode != prev.mode || now.models.len()!=prev.models.len() { fail Problem.Detail { msg:"Baseline dataset, grading rules, mode or variant count changed." } }
+    for i in 0..now.models.len() {
+        let prior = prev.models[i]
+        let candidate = now.models[i]
+        if prior.label != candidate.label || prior.trials.len()!=candidate.trials.len() { fail .Mismatch }
+        for j in 0..prior.trials.len() {
+            let old = prior.trials[j]
+            if old.id!=candidate.trials[j].id || (old.status!="pass" && old.status!="fail") { fail .Mismatch }
+        }
+    }
     for k in 0..g.candidates.len() {
         let i = if now.models.len()==1 { k } else { k+1 }
         let old = prev.models[i]
         let current = now.models[i]
-        if old.trials.len()!=current.trials.len() || old.label!=current.label { fail .Mismatch }
         for j in 0..old.trials.len() {
             let item = old.trials[j]
-            if item.id!=current.trials[j].id || (item.status!="pass" && item.status!="fail") { fail .Mismatch }
             if item.status=="pass" && current.trials[j].status=="fail" {
                 g.candidates[k].affected.push("${item.id} (lost since baseline)")
             }

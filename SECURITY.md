@@ -7,4 +7,4 @@ BloodTest is experimental. Use synthetic prompts and test credentials. Blood's T
 - Raw live captures, imported answers and --include-text exports can contain sensitive data. Case IDs, labels and model names remain visible in ordinary reports.
 - Custom grading code is never executed by the migration command. Do not enable unsupported checks by deleting them without reviewing changes in coverage.
 
-For suspected vulnerabilities, use GitHub private vulnerability reporting if available or contact the repository owner privately. Include the affected revision and a minimal sanitized example. Do not post credentials, proprietary data or raw customer conversations in public issues.
+For suspected vulnerabilities, [report privately on GitHub](https://github.com/Lior-Altarescu/bloodtest/security/advisories/new) or contact the repository owner privately. Include the affected revision and a minimal sanitized example. Do not post credentials, proprietary data or raw customer conversations in public issues.

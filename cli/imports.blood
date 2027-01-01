@@ -12,6 +12,9 @@ priv struct AnswerRow {
 }
 
 priv fn promptfoo_answer(value: std.json.Value, suite: Suite) -> AnswerRow fails { Problem } {
+    if value.get_view("error") is .Some(e) {
+        if !e.is_null() { fail Problem.Detail { msg:"The exported row contains an execution error." } }
+    }
     let .Some(index) = value.get_view("testIdx") else { fail .Format }
     let i = index.as_u64().unwrap_or(1000)
     if i >= suite.cases.len() { fail .Mismatch }
@@ -85,7 +88,9 @@ priv fn import_answers(suite: Suite, raw: str, jsonl: bool, dir: str) needs { st
         c.input = row.input.clone()
         let _ = grade(c,r)?
         files.push(path)
-        data.push(std.json.encode(r))
+        let encoded = std.json.encode(r)
+        if encoded.len()>8_388_608 { fail .Format }
+        data.push(encoded)
     }
     std.sys.Fs.create_dir_mode(dir,448) catch { e => fail Problem.Detail { msg:"Choose a new recording directory." } }
     for i in 0..n { write_data(std.path.join(dir,files[i]),data[i])? }

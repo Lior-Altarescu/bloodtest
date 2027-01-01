@@ -1,0 +1,46 @@
+name: Publish demo
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          bash .github/setup-sdk.sh >> "$GITHUB_PATH"
+          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+      - name: Publish only the site and synthetic sentiment demo
+        run: |
+          blood pkg fetch
+          git diff --exit-code -- package.lock
+          blood build bloodtest.main -o /tmp/bloodtest
+          mkdir _site
+          cp site/index.html site/style.css docs/bloodtest.png _site/
+          /tmp/bloodtest bench fixtures/prompts.yaml --replay fixtures/prompts --out "$RUNNER_TEMP/runs" --include-text --html _site/report.html
+          test -s _site/report.html
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
+        with:
+          path: _site
+  deploy:
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    runs-on: ubuntu-24.04
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346

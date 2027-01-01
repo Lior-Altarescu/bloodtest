@@ -1,0 +1,66 @@
+description: Five isolated text checks on synthetic replies
+providers:
+  - echo
+prompts:
+  - '{{input}}'
+tests:
+  - description: Insurance routing hit
+    vars:
+      input: 'claims assistance'
+    assert:
+      - type: icontains-any
+        value: ["Billing Inquiries","Policy Administration","Claims Assistance","Coverage Explanations","Quotes and Proposals","Account Management","Billing Disputes","Claims Disputes","Policy Comparisons","General Inquiries"]
+  - description: Insurance routing miss
+    vars:
+      input: 'Insurance'
+    assert:
+      - type: icontains-any
+        value: ["Billing Inquiries","Policy Administration","Claims Assistance","Coverage Explanations","Quotes and Proposals","Account Management","Billing Disputes","Claims Disputes","Policy Comparisons","General Inquiries"]
+  - description: Identity lookup hit
+    vars:
+      input: 'Call GETIDENTITIES first'
+    assert:
+      - type: icontains
+        value: "getIdentities"
+  - description: Identity lookup miss
+    vars:
+      input: 'Call createUser first'
+    assert:
+      - type: icontains
+        value: "getIdentities"
+  - description: Ingredient hit
+    vars:
+      input: 'Avocado on toast'
+    assert:
+      - type: icontains
+        value: "avocado"
+  - description: Ingredient miss
+    vars:
+      input: 'Tomato on toast'
+    assert:
+      - type: icontains
+        value: "avocado"
+  - description: Employer hit
+    vars:
+      input: 'Apply at Meridian Technologies'
+    assert:
+      - type: icontains
+        value: "Meridian Technologies"
+  - description: Employer miss
+    vars:
+      input: 'Apply at Meridian Labs'
+    assert:
+      - type: icontains
+        value: "Meridian Technologies"
+  - description: Duplicate charge hit
+    vars:
+      input: 'Escalate to Billing'
+    assert:
+      - type: icontains
+        value: "billing"
+  - description: Duplicate charge miss
+    vars:
+      input: 'Escalate to Support'
+    assert:
+      - type: icontains
+        value: "billing"

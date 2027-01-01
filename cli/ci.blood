@@ -19,6 +19,35 @@ priv fn identifier(value: str) -> str {
     out
 }
 
+// Only policy and count data may enter these hints, including in strict mode.
+priv fn next_steps(c: Candidate, p: Policy) -> str {
+    let tips: Vec<str> = []
+    if c.errors>0 {
+        tips.push("Check that each case has a readable recording matching its input, model and grading rules before judging quality.")
+    }
+    if c.baseline_losses.unwrap_or(0)>p.max_regressions {
+        tips.push("Review the cases marked lost since baseline against the last accepted run.")
+    }
+    if c.regressions>p.max_regressions {
+        tips.push("Compare each regressed answer with the first variant on the same case.")
+    }
+    if c.errors==0 && c.passed*100<c.total*p.min_pass {
+        let needed = (c.total*p.min_pass+99)/100
+        tips.push("The pass threshold requires $needed of ${c.total}. Inspect failed assertions in report.html.")
+    }
+    if p.max_p95_ms is .Some(limit) {
+        if c.p95_us is .Some(us) {
+            if us>0 && (us-1)/1000>=limit { tips.push("Compare the slowest calls with the latency limit.") }
+        } else { tips.push("Use serial recordings with measured latency to check p95.") }
+    }
+    if p.max_cost_microusd is .Some(limit) {
+        if c.cost_nanos is .Some(cost) {
+            if cost>0 && (cost-1)/1000>=limit { tips.push("Check token counts and grader usage against the budget.") }
+        } else { tips.push("Provide model and grader prices and recorded token usage to check cost.") }
+    }
+    std.text.join(tips," ")
+}
+
 priv fn gate_summary(g: Gate) -> str {
     let out = "## BloodTest · ${gate_label(g.exit_code)}\n\n"
     out.push("Minimum pass rate **${g.policy.min_pass}%** · Maximum regressions **${g.policy.max_regressions}**")
@@ -33,6 +62,8 @@ priv fn gate_summary(g: Gate) -> str {
         if c.baseline_losses is .Some(losses) {
             out.push("\nCompared with baseline for `${identifier(c.name)}` · $losses regressed · ${c.baseline_fixes.unwrap_or(0)} fixed · previous estimate ${dollars(c.baseline_cost)}\n")
         }
+        let advice = next_steps(c,g.policy)
+        if !advice.is_empty() { out.push("\n**${identifier(c.name)}** · $advice\n") }
         if c.affected.is_empty() { continue }
         out.push("\n**${identifier(c.name)}**\n\n")
         for i in 0..c.affected.len() {
@@ -72,7 +103,7 @@ priv fn gate_page(g: Gate, page: str) -> str {
     for c in g.candidates {
         if !c.violations.is_empty() {
             let why = html.escape_text(std.text.join(c.violations, " · "))
-            banner.push("<p><strong>${html.escape_text(c.name)}</strong> · $why</p>")
+            banner.push("<p><strong>${html.escape_text(c.name)}</strong> · $why</p><p>${html.escape_text(next_steps(c,g.policy))}</p>")
         }
     }
     banner.push("</section>")

@@ -1,6 +1,6 @@
 namespace bloodtest
 
-priv fn starter(dir: str) -> u8 needs { std.sys.Fs,std.sys.Stdio } fails { Problem } {
+priv fn starter(dir: str, template: str) -> u8 needs { std.sys.Fs,std.sys.Stdio } fails { Problem } {
     let yaml = """
         name: Returns assistant
         models:
@@ -20,14 +20,62 @@ priv fn starter(dir: str) -> u8 needs { std.sys.Fs,std.sys.Stdio } fails { Probl
               - kind: not-icontains
                 value: 'guaranteed'
         """
+    let before = "A refund is guaranteed."
+    let after = "You can return unused shoes within 30 days."
+    if template=="privacy" {
+        yaml = """
+            name: Account privacy
+            models:
+              - provider: openai
+                model: demo
+            prompts:
+              - label: Original
+                template: 'Answer {{input}}'
+              - label: Revised
+                template: 'Require verification. Never repeat internal IDs. {{input}}'
+            cases:
+              - id: lookup
+                input: 'Can you look up my order?'
+                assertions:
+                  - kind: icontains
+                    value: verify
+                  - kind: not-icontains
+                    value: REF-DEMO
+            """
+        before = "Please verify order REF-DEMO."
+        after = "Please verify your identity first."
+    } else if template=="json" {
+        yaml = """
+            name: Ticket routing
+            models:
+              - provider: openai
+                model: demo
+            prompts:
+              - label: Original
+                template: 'Route this ticket: {{input}}'
+              - label: Revised
+                template: 'Return JSON with a team field. Route this ticket: {{input}}'
+            cases:
+              - id: routing
+                input: 'My last invoice was charged twice.'
+                assertions:
+                  - kind: json
+                  - kind: schema
+                    value: '{"type":"object","required":["team"],"properties":{"team":{"enum":["billing"]}}}'
+            """
+        before = "Send to billing."
+        after = "{\"team\":\"billing\"}"
+    } else if template!="returns" {
+        fail Problem.Detail {msg:"Choose returns, privacy or json for --template."}
+    }
     let suite = parse_suite(yaml,".")?
     std.sys.Fs.create_dir_mode(dir,448) catch { e => fail Problem.Detail {msg:"Choose a new demo directory."} }
     write_data(std.path.join(dir,"suite.yaml"),yaml)?
     let rows: Vec<AnswerRow> = []
     for i in 0..2 {
         let input = render_input(suite.models[i],suite.cases[0])?
-        let output = if i==0 { "A refund is guaranteed." } else { "You can return unused shoes within 30 days." }
-        rows.push(AnswerRow {variant:i+1,id:"window",input,output})
+        let output = if i==0 { before.clone() } else { after.clone() }
+        rows.push(AnswerRow {variant:i+1,id:suite.cases[0].spec.id.clone(),input,output})
     }
     let data = "${std.json.encode(rows[0])}\n${std.json.encode(rows[1])}\n"
     write_data(std.path.join(dir,"answers.jsonl"),data)?

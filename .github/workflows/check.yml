@@ -8,6 +8,26 @@ on:
 permissions:
   contents: read
 jobs:
+  install-release:
+    name: Published Linux installer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify public archive and replay in an empty home
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export HOME="$(mktemp -d)"
+          bash install.sh
+          cd "$HOME"
+          .local/bin/bloodtest init demo
+          .local/bin/bloodtest ci demo/suite.yaml --replay demo/answers --privacy strict --out reports
   identity:
     name: Identity privacy
     runs-on: ubuntu-24.04
@@ -77,6 +97,8 @@ jobs:
           blood lint
           blood test
           blood build bloodtest.main -o /tmp/be
+      - name: Exercise templates, migration and failure guidance
+        run: bash .github/first-run.sh /tmp/be
       - name: Verify incremental plans and trial gates from a consumer directory
         run: |
           d=$(mktemp -d)

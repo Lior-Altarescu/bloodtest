@@ -30,6 +30,9 @@ priv fn gate_summary(g: Gate) -> str {
         out.push("| `${identifier(c.name)}` | ${c.passed}/${c.total} | ${c.regressions} | ${c.errors} | ${ms(c.p95_us)} | ${dollars(c.cost_nanos)} | $why |\n")
     }
     for c in g.candidates {
+        if c.baseline_losses is .Some(losses) {
+            out.push("\nCompared with baseline for `${identifier(c.name)}` · $losses regressed · ${c.baseline_fixes.unwrap_or(0)} fixed · previous estimate ${dollars(c.baseline_cost)}\n")
+        }
         if c.affected.is_empty() { continue }
         out.push("\n**${identifier(c.name)}**\n\n")
         for i in 0..c.affected.len() {
@@ -93,11 +96,20 @@ priv fn ci_command(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fai
     let raw = read(args[1])?
     let suite = load_suite(raw, std.path.parent(args[1]) ?? ".")?
     if suite.models.is_empty() {
-        if opts.live || !opts.replay.is_empty() || opts.policy.max_p95_ms.is_some() || opts.policy.max_cost_microusd.is_some() {
+        if !opts.baseline.is_empty() || opts.live || !opts.replay.is_empty() || opts.policy.max_p95_ms.is_some() || opts.policy.max_cost_microusd.is_some() {
             fail Problem.Detail { msg: "Replay directories, live calls and metric limits require a models suite." }
         }
     } else if !opts.live && opts.replay.is_empty() {
         fail Problem.Detail { msg: "Provide --replay DIR for a model suite, or explicitly select --live." }
+    }
+    let previous: Option<Batch> = .None
+    if !opts.baseline.is_empty() {
+        let text = read(opts.baseline)?
+        let prev = std.json.decode<Batch>(text) catch { e => fail Problem.Detail { msg:"Invalid baseline results.json." } }
+        if prev.dataset_hash != dataset_revision(suite) || prev.models.len()!=suite.models.len() {
+            fail Problem.Detail { msg:"Cannot compare a different dataset, grading policy or variant count." }
+        }
+        previous = .Some(prev)
     }
     let clients: Vec<ai.Client> = []
     if opts.live { clients = live_clients(suite)? }
@@ -111,6 +123,7 @@ priv fn ci_command(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fai
     let root = if opts.live { "recordings" } else { std.path.join(opts.dir, "runs") }
     let batch = run_matrix(suite, revision(raw, suite), root, opts.replay, clients)?
     let g = gate_models(batch, opts.policy)
+    if previous is .Some(old) { previous_gate(mut g,batch,old)? }
     let data = std.json.encode(batch)
     publish_gate(opts.dir, g, data, dashboard([batch]))?
 }

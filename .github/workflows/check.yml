@@ -10,18 +10,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Install verified Blood 0.0.28
+      - name: Install verified Blood SDK
         run: |
-          cd "$RUNNER_TEMP"
-          curl -fsSL https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz -o blood.tgz
-          echo "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  blood.tgz" | sha256sum --check -
-          mkdir sdk
-          tar -xzf blood.tgz -C sdk
-          echo "$RUNNER_TEMP/sdk" >> "$GITHUB_PATH"
+          bash .github/setup-sdk.sh >> "$GITHUB_PATH"
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
       - name: Check and build
         run: |
-          blood pkg fetch
+          blood pkg fetch --frozen
           blood check
           blood lint
           blood test
@@ -96,3 +91,42 @@ jobs:
           code=0
           /tmp/be ci "$d/changed.yaml" --replay fixtures/prompts --out "$d/stale" || code=$?
           test "$code" -eq 2
+      - name: Verify migrations, local results, caching boundaries and baselines
+        run: |
+          set -euo pipefail
+          d=$(mktemp -d)
+          /tmp/be init "$d/demo"
+          /tmp/be eval "$d/demo/suite.yaml" --replay "$d/demo/answers" --out "$d/history"
+          /tmp/be migrate fixtures/compat.yaml --out "$d/suite.yaml"
+          /tmp/be import-results "$d/suite.yaml" fixtures/compat.json --out "$d/answers"
+          /tmp/be ci "$d/suite.yaml" --replay "$d/answers" --out "$d/first"
+          /tmp/be ci "$d/suite.yaml" --replay "$d/answers" --baseline "$d/first/results.json" --out "$d/next"
+          jq -e '.candidates[0].baseline_losses == 0' "$d/next/gate.json"
+          sed 's/not-contains/javascript/' fixtures/compat.yaml > "$d/script.yaml"
+          code=0
+          /tmp/be migrate "$d/script.yaml" --out "$d/partial.yaml" || code=$?
+          test "$code" -eq 2
+          test ! -e "$d/partial.yaml"
+          code=0
+          /tmp/be bench "$d/demo/suite.yaml" --out "$d/history" --cached || code=$?
+          test "$code" -eq 2
+          cp -r fixtures/round1 "$d/trial-1"
+          cp -r fixtures/round3 "$d/trial-2"
+          code=0
+          /tmp/be bench fixtures/models.yaml --repeat 2 --replay "$d" --out "$d/series" --html "$d/mixed.html" || code=$?
+          test "$code" -eq 1
+          grep -q 'Mixed pass/fail history' "$d/mixed.html"
+      - name: Package tested CLI
+        run: |
+          mkdir -p "$RUNNER_TEMP/bundle"
+          cp /tmp/be "$RUNNER_TEMP/bundle/bloodeval"
+          cd "$RUNNER_TEMP/bundle"
+          tar -czf bloodeval-linux-x86_64.tar.gz bloodeval
+          sha256sum bloodeval-linux-x86_64.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: bloodeval-linux-x86_64
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/bundle/*.tar.gz
+            ${{ runner.temp }}/bundle/SHA256SUMS

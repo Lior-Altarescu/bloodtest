@@ -29,7 +29,7 @@ priv fn replay_one(target: Target, c: Case, path: str) -> Trial needs { std.sys.
 priv fn run_matrix(s: Suite, hash: str, root: str, source: str, clients: Vec<ai.Client>) -> Batch
     needs { std.sys.Fs, std.sys.Clock, http.Client } fails { Problem } {
     let online = source.is_empty()
-    if s.models.len() < 2 || (online && clients.len() != s.models.len()) { fail .Arguments }
+    if s.models.is_empty() || (online && clients.len() != s.models.len()) { fail .Arguments }
     let mode = if online { "live" } else { "replay" }
     let now = std.sys.Clock.wall()
     let run_id = "run-${now.ns}"
@@ -44,7 +44,7 @@ priv fn run_matrix(s: Suite, hash: str, root: str, source: str, clients: Vec<ai.
         let stats = Stats { label: target.label.clone(), provider: target.provider.name(), model: target.model.clone(), trials: [] }
         for i in 0..s.cases.len() {
             let c = s.cases[i].spec.clone()
-            c.input = target.prompt.replace("{{input}}", c.input)
+            c.input = render_input(target, s.cases[i])?
             let file = file_name(m, i)
             let trial = if online {
                 fetch_one(clients[m], target, c, std.path.join(dir, file))?
@@ -61,7 +61,7 @@ priv fn run_matrix(s: Suite, hash: str, root: str, source: str, clients: Vec<ai.
         aggregate(mut stats)
         models.push(stats)
     }
-    let batch = Batch { name: s.name.clone(), run_id, started: std.time.format_rfc3339(now), mode, suite_hash: hash.clone(), models }
+    let batch = Batch { dataset_hash: dataset_revision(s), name: s.name.clone(), run_id, started: std.time.format_rfc3339(now), mode, suite_hash: hash.clone(), models }
     write_data(std.path.join(dir, "summary.json"), std.json.encode(batch))?
     batch
 }
@@ -71,7 +71,7 @@ priv fn bench_exit(b: Batch) -> u8 {
     for i in 0..b.models.len() {
         let m = b.models[i]
         if m.errors > 0 { return 2 }
-        if i > 0 && m.passed < m.trials.len() { code = 1 }
+        if (b.models.len() == 1 || i > 0) && m.passed < m.trials.len() { code = 1 }
     }
     code
 }
@@ -112,4 +112,30 @@ priv fn read_history(root: str, hash: str, mode: str, s: Suite) -> Vec<Batch> ne
     }
     if out.is_empty() { fail Problem.Detail { msg: "No matching $mode runs. Check the suite revision and --out directory." } }
     out
+}
+
+priv fn dataset_revision(s: Suite) -> str {
+    let data = s.dataset_hash.clone()
+    for entry in s.cases {
+        data.push(fingerprint(std.json.encode(entry.spec)))
+        data.push(fingerprint(std.json.encode(entry.vars)))
+    }
+    fingerprint(data)
+}
+
+priv fn instability(mut runs: Vec<Batch>) {
+    if runs.len()<2 { return }
+    let last = runs.len()-1
+    for j in 0..runs[last].models.len() {
+        for i in 0..runs[last].models[j].trials.len() {
+            let pass = false
+            let failed = false
+            for run in runs {
+                let state = run.models[j].trials[i].status
+                if state=="pass" { pass=true }
+                if state=="fail" { failed=true }
+            }
+            runs[last].models[j].trials[i].unstable = pass && failed
+        }
+    }
 }

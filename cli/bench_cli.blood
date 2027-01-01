@@ -3,7 +3,7 @@ namespace bloodeval
 priv fn needs_network(args: Vec<str>) -> bool {
     if args.is_empty() { return false }
     if args[0] == "record" { return true }
-    if args[0] == "bench" || args[0] == "ci" {
+    if args[0] == "bench" || args[0] == "eval" || args[0] == "ci" {
         for word in args { if word == "--live" { return true } }
     }
     false
@@ -20,6 +20,8 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
     if args.len() < 2 { fail .Arguments }
     let history = args[0] == "history"
     let online = false
+    let cached = false
+    let repeats: u64 = 0
     let offline = false
     let json = false
     let include_text = false
@@ -30,6 +32,14 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
     while i < args.len() {
         let arg = args[i]
         i += 1
+        if arg == "--cached" && !history && !cached { cached = true; continue }
+        if arg == "--repeat" && !history && repeats==0 {
+            if i>=args.len() { fail .Arguments }
+            repeats = std.num.parse_u64(args[i]) catch { e => fail Problem.Arguments }
+            if repeats==0 || repeats>20 { fail Problem.Detail { msg:"Choose 1 to 20 trials." } }
+            i+=1
+            continue
+        }
         if arg == "--include-text" && !history && !include_text { include_text = true; continue }
         if arg == "--json" && !json { json = true; continue }
         if arg == "--live" && !history && !online { online = true; continue }
@@ -45,7 +55,9 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
     }
     if include_text && output.is_empty() && !json { fail .Arguments }
     if root.is_empty() { root = "recordings" }
-    if !history && online == !source.is_empty() {
+    if cached && (online || !source.is_empty() || repeats>0) { fail .Arguments }
+    if repeats==0 { repeats=1 }
+    if !history && !cached && online == !source.is_empty() {
         fail Problem.Detail { msg: "Choose exactly one of --live or --replay DIR." }
     }
     if !output.is_empty() && (!output.ends_with(".html") || std.path.normalize(output) == std.path.normalize(args[1])) {
@@ -55,18 +67,28 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
     let s = load_suite(raw, std.path.parent(args[1]) ?? ".")?
     if s.models.is_empty() { fail Problem.Detail { msg: "bench requires a models list in the suite." } }
     let hash = revision(raw, s)
+    if cached {
+        let previous = read_history(root,hash,"live",s)?
+        source = std.path.join(root,previous[previous.len()-1].run_id)
+    }
     let mode = if offline || !source.is_empty() { "replay" } else { "live" }
     let selected: str = ""
     let code: u8 = 0
+    let last_source = source.clone()
     if !history {
         let clients: Vec<ai.Client> = []
         if online {
+            if repeats>1 { std.sys.Stdio.eprintln("Repeating the following request budget $repeats times.") }
             clients = live_clients(s)?
         }
-        let batch = run_matrix(s, hash, root, source, clients)?
-        selected = batch.run_id.clone()
-        code = bench_exit(batch)
-        std.sys.Stdio.eprintln("Saved $root/${batch.run_id}/summary.json")
+        for trial in 0..repeats {
+            if !online && repeats>1 { last_source = std.path.join(source,"trial-${trial+1}") }
+            let batch = run_matrix(s, hash, root, last_source, clients)?
+            selected = batch.run_id.clone()
+            let result = bench_exit(batch)
+            if result>code { code=result }
+            std.sys.Stdio.eprintln("Saved $root/${batch.run_id}/summary.json")
+        }
     }
     let runs = read_history(root, hash, mode, s)?
     if !history {
@@ -75,8 +97,9 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
         }
         if runs.is_empty() { fail Problem.Detail { msg: "Could not reload the saved summary." } }
     }
+    instability(mut runs)
     if include_text {
-        let dir = if online { std.path.join(root, selected) } else { source.clone() }
+        let dir = if online { std.path.join(root, selected) } else { last_source.clone() }
         let index = runs.len()-1
         show_answers(mut runs[index], dir, s)?
     }
@@ -87,9 +110,9 @@ priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fail
         std.sys.Stdio.eprintln("Report saved to $output")
     }
     if json {
-        if history { emit(std.json.encode(runs))? } else { emit(std.json.encode(latest))? }
+        if history || repeats>1 { emit(std.json.encode(runs))? } else { emit(std.json.encode(latest))? }
     } else {
-        if history { for b in runs { emit(board(b))? } } else { emit(board(latest))? }
+        if history || repeats>1 { for b in runs { emit(board(b))? } } else { emit(board(latest))? }
     }
     code
 }
@@ -106,8 +129,15 @@ priv fn live_clients(s: Suite) -> Vec<ai.Client> needs { std.sys.Env, std.sys.St
         }
     }
     for t in s.models {
+        if t.provider != .OpenAI && t.provider != .OpenRouter {
+            for entry in s.cases {
+                for a in entry.spec.assertions {
+                    if a.kind=="similarity" { fail Problem.Detail { msg:"Similarity requires an OpenAI or OpenRouter target." } }
+                }
+            }
+        }
         let client = ai.Client.from_env(t.provider) catch { e =>
-            fail Problem.Detail { msg: "Missing ${t.provider.name()} API key. No requests sent." }
+            fail Problem.Detail { msg: "Missing or invalid ${t.provider.name()} credentials or endpoint. No requests sent." }
         }
         clients.push(client)
     }
@@ -125,7 +155,7 @@ priv fn show_answers(mut batch: Batch, dir: str, suite: Suite) needs { std.sys.F
             let raw = read(std.path.join(dir, file_name(m,i)))?
             let r = std.json.decode<Recording>(raw) catch { e => fail Problem.Format }
             let c = suite.cases[i].spec.clone()
-            c.input = target.prompt.replace("{{input}}", c.input)
+            c.input = render_input(target, suite.cases[i])?
             if measure(target,c,r).status != batch.models[m].trials[i].status { fail .Mismatch }
             for j in 0..c.assertions.len() {
                 let rule = c.assertions[j]

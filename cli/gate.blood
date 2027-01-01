@@ -11,6 +11,7 @@ priv struct Policy {
 priv struct GateArgs {
     pub policy: Policy = Policy {}
     pub dir: str = "bloodeval-ci"
+    pub baseline: str = ""
     pub replay: str = ""
     pub live: bool = false
 }
@@ -31,6 +32,7 @@ priv fn gate_args(args: Vec<str>) -> GateArgs fails { Problem } {
         let value = args[i]
         i += 1
         if flag == "--out" { cfg.dir = value.clone(); continue }
+        if flag == "--baseline" { cfg.baseline = value.clone(); continue }
         if flag == "--replay" { cfg.replay = value.clone(); continue }
         let n = std.num.parse_u64(value) catch { e => fail Problem.Detail { msg: "Expected an unsigned integer for $flag." } }
         match flag {
@@ -59,6 +61,9 @@ priv struct Candidate {
     pub p95_us: Option<u64> = .None
     pub affected: Vec<str> = []
     pub violations: Vec<str> = []
+    pub baseline_losses: Option<u64> = .None
+    pub baseline_fixes: Option<u64> = .None
+    pub baseline_cost: Option<u64> = .None
     pub incomplete: bool = false
 }
 
@@ -113,10 +118,12 @@ priv fn gate_pair(r: Report, p: Policy) -> Gate {
 
 priv fn gate_models(b: Batch, p: Policy) -> Gate {
     let g = Gate { policy: p }
-    for i in 1..b.models.len() {
+    let solo = b.models.len() == 1
+    let first: u64 = if solo { 0 } else { 1 }
+    for i in first..b.models.len() {
         let m = b.models[i]
         let c = Candidate { name: "${m.provider} / ${variant_name(m)}", passed: m.passed, total: m.trials.len(),
-            regressions: m.regressions, errors: m.errors + b.models[0].errors,
+            regressions: m.regressions, errors: if solo { m.errors } else { m.errors + b.models[0].errors },
             cost_nanos: m.cost_nanos, p95_us: m.p95_us }
         for j in 0..m.trials.len() {
             let item = m.trials[j]
@@ -131,4 +138,30 @@ priv fn gate_models(b: Batch, p: Policy) -> Gate {
         check_candidate(mut g, move c)
     }
     g
+}
+
+priv fn previous_gate(mut g: Gate, now: Batch, prev: Batch) fails { Problem } {
+    if now.dataset_hash.is_empty() || now.dataset_hash != prev.dataset_hash ||
+        now.mode != prev.mode || now.models.len()!=prev.models.len() { fail Problem.Detail { msg:"Baseline dataset, grading rules, mode or variant count changed." } }
+    for k in 0..g.candidates.len() {
+        let i = if now.models.len()==1 { k } else { k+1 }
+        let old = prev.models[i]
+        let current = now.models[i]
+        if old.trials.len()!=current.trials.len() || old.label!=current.label { fail .Mismatch }
+        for j in 0..old.trials.len() {
+            let item = old.trials[j]
+            if item.id!=current.trials[j].id || (item.status!="pass" && item.status!="fail") { fail .Mismatch }
+            if item.status=="pass" && current.trials[j].status=="fail" {
+                g.candidates[k].affected.push("${item.id} (lost since baseline)")
+            }
+        }
+        let lost = changes(old,current,"pass","fail")
+        g.candidates[k].baseline_losses = .Some(lost)
+        g.candidates[k].baseline_fixes = .Some(changes(old,current,"fail","pass"))
+        g.candidates[k].baseline_cost = old.cost_nanos
+        if lost>g.policy.max_regressions {
+            g.candidates[k].violations.push("Baseline regression limit exceeded")
+            if g.exit_code==0 { g.exit_code=1 }
+        }
+    }
 }

@@ -1,0 +1,37 @@
+namespace bloodeval
+
+priv fn starter(dir: str) -> u8 needs { std.sys.Fs,std.sys.Stdio } fails { Problem } {
+    let yaml = """
+        name: Returns assistant
+        models:
+          - provider: openai
+            model: demo
+        prompts:
+          - label: Original
+            template: 'Answer {{input}}'
+          - label: Revised
+            template: 'Cite the 30-day policy. Answer {{input}}'
+        cases:
+          - id: window
+            input: 'Can I return my shoes?'
+            assertions:
+              - kind: contains-any
+                values: ['30 days','30-day']
+              - kind: not-icontains
+                value: 'guaranteed'
+        """
+    let suite = parse_suite(yaml,".")?
+    std.sys.Fs.create_dir_mode(dir,448) catch { e => fail Problem.Detail {msg:"Choose a new demo directory."} }
+    write_data(std.path.join(dir,"suite.yaml"),yaml)?
+    let rows: Vec<AnswerRow> = []
+    for i in 0..2 {
+        let input = render_input(suite.models[i],suite.cases[0])?
+        let output = if i==0 { "A refund is guaranteed." } else { "You can return unused shoes within 30 days." }
+        rows.push(AnswerRow {variant:i+1,id:"window",input,output})
+    }
+    let data = "${std.json.encode(rows[0])}\n${std.json.encode(rows[1])}\n"
+    write_data(std.path.join(dir,"answers.jsonl"),data)?
+    import_answers(suite,data,true,std.path.join(dir,"answers"))?
+    emit("Created an offline example. From that directory run bloodeval eval suite.yaml --replay answers --html report.html --include-text")?
+    0
+}

@@ -24,8 +24,8 @@ priv fn targets(doc: yaml.Doc, root: yaml.NodeId) -> Vec<Target> fails { Problem
         return out
     }
     let n = doc.child_count(items)
-    if doc.kind(items) != .Seq || n == 0 || (n < 2 && !doc.get(root, "prompts").is_some()) || n > 8 {
-        fail Problem.Detail { msg: "Provide 2 to 8 models. The first is the baseline." }
+    if doc.kind(items) != .Seq || n == 0 || n > 8 {
+        fail Problem.Detail { msg: "Provide 1 to 8 models." }
     }
     for i in 0..n {
         let .Some(node) = doc.at(items, i) else { fail .Format }
@@ -34,7 +34,11 @@ priv fn targets(doc: yaml.Doc, root: yaml.NodeId) -> Vec<Target> fails { Problem
         let provider = match scalar(doc, node, "provider", at)? {
             "openai" => ai.Provider.OpenAI
             "openrouter" => ai.Provider.OpenRouter
-            _ => fail Problem.Detail { msg: "$at requires openai or openrouter." }
+            "ollama" => ai.Provider.Ollama
+            "anthropic" => ai.Provider.Anthropic
+            "gemini" => ai.Provider.Gemini
+            "chat" => ai.Provider.Chat
+            _ => fail Problem.Detail { msg: "Unknown provider at $at." }
         }
         let model = scalar(doc, node, "model", at)?
         for prev in out {
@@ -49,8 +53,8 @@ priv fn targets(doc: yaml.Doc, root: yaml.NodeId) -> Vec<Target> fails { Problem
     }
     let .Some(prompts) = doc.get(root, "prompts") else { return out }
     let count = doc.child_count(prompts)
-    if doc.kind(prompts) != .Seq || count*n < 2 || count*n > 8 {
-        fail Problem.Detail { msg: "Use 2 to 8 prompt and model combinations." }
+    if doc.kind(prompts) != .Seq || count == 0 || count*n > 8 {
+        fail Problem.Detail { msg: "Use 1 to 8 prompt and model combinations." }
     }
     let matrix: Vec<Target> = []
     for i in 0..count {
@@ -58,10 +62,6 @@ priv fn targets(doc: yaml.Doc, root: yaml.NodeId) -> Vec<Target> fails { Problem
         known(doc, p, ["label", "template"], "prompt")?
         let label = scalar(doc, p, "label", "prompt")?
         let template = scalar(doc, p, "template", "prompt")?
-        let rest = template.replace("{{input}}", "")
-        if rest == template || rest.contains("{{") || rest.contains("}}") {
-            fail Problem.Detail { msg: "Each prompt needs {{input}} as its only variable." }
-        }
         for prior in matrix {
             if prior.label == label { fail Problem.Detail { msg: "Duplicate prompt label." } }
         }
@@ -87,6 +87,7 @@ priv fn estimate(t: Target, usage: Option<ai.Usage>) -> Option<u64> {
 @derive(std.Json)
 priv struct Trial {
     pub id: str
+    pub unstable: bool = false
     pub prompt: Option<str> = .None
     pub answer: Option<str> = .None
     pub findings: Vec<Finding> = []
@@ -121,6 +122,7 @@ priv struct Batch {
     pub run_id: str
     pub started: str
     pub mode: str
+    pub dataset_hash: str = ""
     pub suite_hash: str
     pub models: Vec<Stats>
 }

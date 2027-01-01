@@ -4,6 +4,8 @@ namespace bloodeval
 priv struct Assertion {
     pub kind: str
     pub value: str = ""
+    pub weight: u64 = 1
+    pub values: Vec<str> = []
     pub count: u64 = 1
     pub model: str = ""
 }
@@ -25,14 +27,22 @@ priv fn rules(doc: yaml.Doc, node: yaml.NodeId, loc: str) -> Vec<Assertion> fail
         let at = "$loc assertion ${i+1}"
         let kind = scalar(doc, v, "kind", at)?
         let a = Assertion { kind: kind.clone() }
+        if doc.get(v,"weight") is .Some(w) {
+            a.weight = doc.as_u64(w).unwrap_or(0)
+            if a.weight == 0 || a.weight > 10000 { fail Problem.Detail { msg: "Use integer weights 1 to 10000." } }
+        }
         match kind {
-            "json" => known(doc, v, ["kind"], at)?
-            "exact" | "regex" | "schema" | "not-contains" | "contains" => {
-                known(doc, v, ["kind","value"], at)?
+            "json" => known(doc, v, ["kind","weight"], at)?
+            "contains-any" | "contains-all" | "icontains-any" | "icontains-all" | "contains-none" => {
+                known(doc,v,["kind","weight","values"],at)?
+                a.values = choices(doc, required(doc,v,"values",at)?)?
+            }
+            "icontains" | "not-icontains" | "not-regex" | "starts-with" | "ends-with" | "exact" | "regex" | "schema" | "not-contains" | "contains" => {
+                known(doc, v, ["kind","value","weight"], at)?
                 a.value = scalar(doc, v, "value", at)?
             }
             "judge" | "similarity" => {
-                known(doc, v, ["kind","value","min_percent","model"], at)?
+                known(doc, v, ["kind","value","min_percent","model","weight"], at)?
                 a.value = scalar(doc, v, "value", at)?
                 for prev in out {
                     if prev.kind == kind { fail Problem.Detail { msg: "Only one $kind per case is supported." } }
@@ -51,7 +61,7 @@ priv fn rules(doc: yaml.Doc, node: yaml.NodeId, loc: str) -> Vec<Assertion> fail
 }
 
 priv fn verify_assertion(a: Assertion) fails { Problem } {
-    if a.kind == "regex" {
+    if a.kind == "regex" || a.kind == "not-regex" {
         let _ = regex.Matcher.compile(a.value, regex.CompileOptions {}) catch { e => fail Problem.Detail { msg: "Invalid regex." } }
     }
     if a.kind == "schema" {
@@ -100,9 +110,25 @@ priv fn assess(a: Assertion, r: Recording) -> Finding fails { Problem } {
         "exact" => ok = text == a.value
         "not-contains" => ok = !text.contains(a.value)
         "contains" => ok = text.contains(a.value)
-        "regex" => {
+        "starts-with" => ok = text.starts_with(a.value)
+        "ends-with" => ok = text.ends_with(a.value)
+        "icontains" => ok = std.text.lower(text).contains(std.text.lower(a.value))
+        "not-icontains" => ok = !std.text.lower(text).contains(std.text.lower(a.value))
+        "contains-any" | "contains-all" | "icontains-any" | "icontains-all" | "contains-none" => {
+            if a.values.is_empty() { fail .Format }
+            let insensitive = a.kind.starts_with("i")
+            let body = if insensitive { std.text.lower(text) } else { text.clone() }
+            let hits: u64 = 0
+            for word in a.values {
+                if word.is_empty() { fail .Format }
+                let needle = if insensitive { std.text.lower(word) } else { word.clone() }
+                if body.contains(needle) { hits += 1 }
+            }
+            ok = if a.kind.ends_with("all") { hits == a.values.len() } else if a.kind == "contains-none" { hits == 0 } else { hits > 0 }
+        }
+        "regex" | "not-regex" => {
             let re = regex.Matcher.compile(a.value, regex.CompileOptions {}) catch { e => fail Problem.Format }
-            ok = regex.is_match(re, text)
+            ok = regex.is_match(re, text) != (a.kind == "not-regex")
         }
         "json" => ok = (try std.json.Value.parse(text)).is_ok()
         "schema" => {
@@ -151,4 +177,17 @@ priv fn collect_grades(client: ai.Client, c: Case, mut r: Recording) needs { htt
                 expected: v[0].clone(), actual: v[1].clone() })
         }
     }
+}
+
+priv fn choices(doc: yaml.Doc, list: yaml.NodeId) -> Vec<str> fails { Problem } {
+    let n = doc.child_count(list)
+    if doc.kind(list) != .Seq || n == 0 || n > 100 { fail .Format }
+    let out: Vec<str> = []
+    for i in 0..n {
+        let .Some(item) = doc.at(list,i) else { fail .Format }
+        let .Some(s) = doc.as_str(item) else { fail .Format }
+        if s.is_empty() || doc.is_null(item) { fail .Format }
+        out.push(s.clone())
+    }
+    out
 }

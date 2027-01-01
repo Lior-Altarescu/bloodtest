@@ -46,7 +46,7 @@ priv fn load_suite(raw: str, base: str) -> Suite needs { std.sys.Fs } fails { Pr
     let doc = suite_doc(raw)?
     let .Some(root) = doc.root_id() else { fail .Format }
     if !doc.get(root, "dataset").is_some() { return inline_suite(doc, base)? }
-    known(doc, root, ["name","models","prompts","dataset","assertions"], "suite")?
+    known(doc, root, ["name","models","prompts","dataset","assertions","min_percent"], "suite")?
     let name = scalar(doc, root, "name", "suite")?
     let models = targets(doc, root)?
     let checks = rules(doc, root, "suite")?
@@ -59,16 +59,19 @@ priv fn load_suite(raw: str, base: str) -> Suite needs { std.sys.Fs } fails { Pr
     for row in rows {
         if row.expected.trim().is_empty() || ids.contains(row.id) { fail Problem.Detail { msg: "Duplicate id or empty expected value at '${row.id}'." } }
         ids.insert(row.id.clone(), true)
-        let c = Case { id: row.id.clone(), input: row.input.clone() }
+        let c = Case { min_percent:threshold(doc,root)?, id: row.id.clone(), input: row.input.clone() }
         for check in checks {
             let a = check.clone()
             if a.kind != "schema" && a.kind != "regex" { a.value = a.value.replace("{{expected}}", row.expected) }
+            for i in 0..a.values.len() { a.values[i] = a.values[i].replace("{{expected}}", row.expected) }
             c.assertions.push(a)
         }
         validate(c)?
         cases.push(Entry { spec:c, title:row.id.clone(), baseline:"", candidate:"" })
     }
-    Suite { name, models, cases, dataset_hash: fingerprint(data) }
+    let s = Suite { name, models, cases, dataset_hash: fingerprint(data) }
+    check_inputs(s)?
+    s
 }
 
 priv fn revision(raw: str, s: Suite) -> str {

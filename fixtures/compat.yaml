@@ -1,0 +1,17 @@
+description: Customer support
+providers:
+  - openrouter:openai/gpt-4.1
+prompts:
+  - 'Respond in {{language}} to {{input}}'
+defaultTest:
+  vars:
+    language: English
+tests:
+  - description: Return window
+    vars:
+      input: Can I return these shoes?
+    assert:
+      - type: icontains-any
+        value: [return, refund]
+      - type: not-contains
+        value: guaranteed

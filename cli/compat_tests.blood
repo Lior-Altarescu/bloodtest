@@ -1,0 +1,81 @@
+namespace bloodeval
+
+priv const COMPAT: str = """
+    description: Example
+    prompts:
+      - 'Say {{word}} in {{lang}} to {{input}}'
+    providers:
+      - openai:responses:test
+    defaultTest:
+      vars:
+        lang: English
+    tests:
+      - vars:
+          word: hello
+          lang: French
+          input: Kim
+        assert:
+          - type: icontains-any
+            value: [bonjour, salut]
+          - type: not-contains
+            value: bye
+    """
+
+test "migration preserves variable precedence and blocks partial execution" {
+    provide { std.sys.MemFs } {
+        let m = migration(COMPAT,".")?
+        assert m.portable == 1 && m.checks == 2 && m.issues.is_empty()
+        let s = parse_suite(m.suite,".")?
+        assert render_input(s.models[0],s.cases[0])? == "Say hello in French to Kim"
+        let blocked = migration(COMPAT.replace("not-contains","javascript"),".")?
+        assert blocked.unsupported == 1 && blocked.portable == 0 && !blocked.issues.is_empty()
+        assert (try file_ref("file://../other.txt",".")).is_err()
+        assert (try migration(COMPAT.replace("{{word}}","{{missing}}"),".")).is_err()
+        assert substitute("{{x}}",[Binding {key:"x",value:"{{y}}"}])? == "{{y}}"
+    }
+}
+
+test "weighted checks and groups use exact integer boundaries" {
+    let r = Recording {version:1, provider:"openai", case_id:"x", input:"q", reply:ai.Reply {model:"m",text:"Hello world"}}
+    let c = Case { id:"x", input:"q", min_percent:75, assertions:[
+        Assertion {kind:"icontains-all", values:["HELLO","world"], weight:3},
+        Assertion {kind:"contains-any", values:["absent","missing"]} ] }
+    assert grade(c,r)?.passed
+    c.min_percent=76
+    assert !grade(c,r)?.passed
+    assert assess(Assertion {kind:"contains-none",values:["x","y"]},r)?.ok
+    assert assess(Assertion {kind:"not-regex",value:"^no"},r)?.ok
+    assert !assess(Assertion {kind:"starts-with",value:"world"},r)?.ok
+    assert (try assess(Assertion {kind:"contains-all"},r)).is_err()
+}
+
+test "regrade exports and detect a single candidate regression against saved results" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        std.sys.Clock.Test.set_step(std.time.Duration {ns:1234000})
+        let s = load_suite(migration(COMPAT,".")?.suite,".")?
+        let raw = """
+            {"results":{"results":[{"testIdx":0,"provider":{"id":"openai:responses:test"},"prompt":{"raw":"Say hello in French to Kim"},"response":{"output":"Bonjour"},"success":false}]}}
+            """
+        let line = """
+            {"id":"case-1","input":"Say hello in French to Kim","output":"bye"}
+            """
+        assert (try import_answers(s,raw.replace("Kim","Sam"),false,"bad")).is_err()
+        assert (try import_answers(s,raw.replace("responses:test","responses:other"),false,"bad")).is_err()
+        assert (try import_answers(s,"$line\n$line",true,"bad")).is_err()
+        import_answers(s,raw,false,"a")?
+        import_answers(s,line,true,"b")?
+        let a = run_matrix(s,"key","runs","a",[])?
+        let b = run_matrix(s,"key","runs","b",[])?
+        assert bench_exit(a)==0 && bench_exit(b)==1
+        assert gate_models(b,Policy {}).exit_code==1
+        let g = gate_models(b,Policy {min_pass:0})
+        assert g.exit_code==0
+        previous_gate(mut g,b,a)?
+        assert g.exit_code==1 && g.candidates[0].baseline_losses == .Some(1)
+        let series: Vec<Batch> = [a.clone(),b.clone()]
+        instability(mut series)
+        assert series[1].models[0].trials[0].unstable
+        assert dashboard(series).contains("Mixed pass/fail history")
+        assert http.ClientStubCtrl.request_count()==0
+    }
+}

@@ -12,6 +12,7 @@ priv struct Rule {
 priv struct Case {
     pub id: str
     pub input: str
+    pub min_percent: u64 = 100
     pub assertions: Vec<Assertion> = []
     pub contains: str = ""
     pub evidence: Option<Rule> = .None
@@ -85,12 +86,21 @@ priv fn grade(c: Case, r: Recording) -> Score fails { Problem } {
         observed = .Some(count)
     }
     let text_match = c.contains.is_empty() || r.reply.text.contains(c.contains)
-    let passed = text_match && expected == observed
+    let required_ok = text_match && expected == observed
     let findings: Vec<Finding> = []
+    let total: u64 = 0
+    let earned: u64 = 0
+    if c.min_percent > 100 || c.assertions.len() > 64 { fail .Format }
     for a in c.assertions {
+        if a.weight == 0 || a.weight > 10000 { fail .Format }
+        total += a.weight
         let result = assess(a, r)?
-        if !result.ok { passed = false }
+        if result.ok { earned += a.weight }
         findings.push(result)
+    }
+    let passed = required_ok && earned * 100 >= total * c.min_percent
+    if total > 0 && c.min_percent != 100 {
+        findings.push(Finding { label: "Weighted score", ok: earned*100 >= total*c.min_percent, detail: "$earned/$total · minimum ${c.min_percent}%" })
     }
     Score { model: r.reply.model.clone(), provider: r.provider.clone(), usage: r.reply.usage,
         passed, findings, text_match, expected, observed }

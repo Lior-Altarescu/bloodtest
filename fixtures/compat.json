@@ -1,0 +1,22 @@
+{
+  "results": {
+    "results": [
+      {
+        "testIdx": 0,
+        "promptIdx": 0,
+        "provider": {
+          "id": "openrouter:openai/gpt-4.1"
+        },
+        "prompt": {
+          "raw": "Respond in English to Can I return these shoes?"
+        },
+        "response": {
+          "output": "You may return unopened shoes within 30 days."
+        },
+        "latencyMs": 300,
+        "success": true,
+        "score": 1
+      }
+    ]
+  }
+}

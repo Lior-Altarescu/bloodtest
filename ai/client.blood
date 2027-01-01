@@ -2,7 +2,7 @@ namespace ai
 
 /// The provider fixes both the destination and the environment variable.
 @derive(Copy, Eq)
-pub enum Provider { OpenAI, OpenRouter }
+pub enum Provider { OpenAI, OpenRouter, Gemini, Anthropic, Ollama, Chat }
 
 @derive(Copy, Eq, Show)
 pub enum Error {
@@ -12,6 +12,7 @@ pub enum Error {
 
 pub struct Client {
     priv provider: Provider
+    priv endpoint: str = ""
     priv key: std.Redacted<str>
 }
 
@@ -37,16 +38,28 @@ pub struct Reply {
 }
 
 pub fn Provider.name(p: Provider) -> str {
-    match p { .OpenAI => "openai", .OpenRouter => "openrouter" }
+    match p { .OpenAI => "openai", .OpenRouter => "openrouter", .Gemini => "gemini", .Anthropic => "anthropic", .Ollama => "ollama", .Chat => "chat" }
 }
 
 pub fn Client.new(provider: Provider, move key: str) -> Client fails { Error } {
+    if provider == .Chat { fail .InvalidRequest }
     if key.trim().is_empty() { fail .MissingKey }
     Client { provider, key: std.Redacted.new(move key) }
 }
 
 pub fn Client.from_env(p: Provider) -> Client needs { std.sys.Env } fails { Error } {
-    let name = match p { .OpenAI => "OPENAI_API_KEY", .OpenRouter => "OPENROUTER_API_KEY" }
+    let name = match p {
+        .OpenAI => "OPENAI_API_KEY"
+        .OpenRouter => "OPENROUTER_API_KEY"
+        .Gemini => "GEMINI_API_KEY"
+        .Anthropic => "ANTHROPIC_API_KEY"
+        .Ollama => return Client.new(.Ollama,"ollama")?
+        .Chat => {
+            let url = std.sys.Env.var_non_empty("BLOODEVAL_CHAT_URL") ?? ""
+            let key = std.sys.Env.var_non_empty("BLOODEVAL_CHAT_KEY") ?? ""
+            return Client.chat_endpoint(url,move key)?
+        }
+    }
     Client.new(p, std.sys.Env.var_non_empty(name) ?? "")?
 }
 
@@ -61,9 +74,14 @@ priv struct Payload {
 
 priv fn prepare(c: Client, r: Request, streaming: bool) -> http.ClientRequest fails { Error } {
     if r.model.trim().is_empty() || r.input.is_empty() || r.max_output_tokens == 0 { fail .InvalidRequest }
+    if c.provider != .OpenAI && c.provider != .OpenRouter {
+        if streaming { fail .InvalidRequest }
+        return chat_request(c,r)?
+    }
     let url = match c.provider {
         .OpenAI => "https://api.openai.com/v1/responses"
         .OpenRouter => "https://openrouter.ai/api/v1/responses"
+        _ => fail .InvalidRequest
     }
     let payload = Payload { model: r.model.clone(), input: r.input.clone(),
         max_output_tokens: r.max_output_tokens, stream: streaming, store: false }
@@ -124,6 +142,7 @@ pub fn Client.generate(c: Client, request: Request) -> Reply needs { http.Client
     let res = http.Client.execute(req) catch { e => fail Error.Transport }
     if !res.is_ok() { fail Error.Http { status: res.status } }
     let raw = res.text() catch { e => fail Error.InvalidResponse }
+    if c.provider != .OpenAI && c.provider != .OpenRouter { return chat_reply(raw)? }
     parse(raw)?
 }
 
@@ -151,6 +170,7 @@ pub fn Client.embed_pair(c: Client, model: str, reference: str, answer: str) -> 
     let url = match c.provider {
         .OpenAI => "https://api.openai.com/v1/embeddings"
         .OpenRouter => "https://openrouter.ai/api/v1/embeddings"
+        _ => fail .InvalidRequest
     }
     let payload = VectorRequest { model: model.clone(), input: [reference.clone(), answer.clone()], encoding_format: "float" }
     let req = http.ClientRequest.post(url).with_json_body(std.json.encode(payload))

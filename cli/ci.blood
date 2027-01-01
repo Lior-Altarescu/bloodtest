@@ -135,12 +135,12 @@ priv fn ci_command(args: Vec<str>, privacy: Privacy) -> u8 needs { std.sys.Host,
     }
     let previous: Option<Batch> = .None
     if !opts.baseline.is_empty() {
-        let text = read(opts.baseline)?
-        let prev = std.json.decode<Batch>(text) catch { e => fail Problem.Detail { msg:"Invalid baseline results.json." } }
+        let text = read(opts.baseline) catch { e => fail Problem.BaselineFile }
+        let prev = std.json.decode<Batch>(text) catch { e => fail Problem.BaselineFormat }
         if prev.dataset_hash != dataset_revision(suite) || prev.models.len()!=suite.models.len() {
-            fail Problem.Detail { msg:"Cannot compare a different dataset, grading policy or variant count." }
+            fail Problem.BaselineMismatch
         }
-        normalize_ids(mut prev,suite,privacy,false)?
+        normalize_ids(mut prev,suite,privacy,false) catch { e => fail Problem.BaselineMismatch }
         previous = .Some(prev)
     }
     let clients: Vec<ai.Client> = []

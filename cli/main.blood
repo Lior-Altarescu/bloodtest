@@ -229,6 +229,9 @@ pub fn main() -> u8 {
                 .Arguments => HELP
                 .Format => "Invalid case or recording."
                 .File => "Cannot read or write file (8 MiB read limit)."
+                .BaselineFile => "Cannot read the baseline. Check --baseline points to a readable results.json up to 8 MiB."
+                .BaselineFormat => "Invalid baseline. Use results.json from a previous model evaluation."
+                .BaselineMismatch => "Baseline differs. Check the dataset, grading policy, variant order and case IDs before comparing."
                 .Mismatch => "Recording version, case ID or input mismatch."
                 .Evidence => "Missing or ambiguous evidence. Check the source and event IDs."
                 .Model { error } => public_text("Provider error: ${std.text.show(error)}",privacy)

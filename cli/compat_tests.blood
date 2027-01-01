@@ -79,3 +79,17 @@ test "regrade exports and detect a single candidate regression against saved res
         assert http.ClientStubCtrl.request_count()==0
     }
 }
+
+test "migration report separates checks from verdicts and escapes labels" {
+    provide { std.sys.MemFs } {
+        let raw = COMPAT.replace("- vars:","- description: '<img src=x>'\n    vars:")
+        let m = migration(raw,".")?
+        assert m.rows.len()==1 && m.rows[0].manual.is_empty()
+        let page = audit_page(m)
+        assert page.contains("1 / 1") && page.contains("No model answers were graded.")
+        assert !page.contains("<img src=x>")
+        let blocked = migration(raw.replace("not-contains","javascript"),".")?
+        assert blocked.rows[0].manual.len()==1 && blocked.rows[0].mapped.len()==1
+        assert audit_page(blocked).contains("javascript")
+    }
+}

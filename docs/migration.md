@@ -5,11 +5,13 @@ Start with trusted files. The importer reads data and never evaluates user scrip
 ## Run a compatibility audit
 
 ```sh
-bloodeval migrate fixtures/compat.yaml
+bloodeval migrate fixtures/compat.yaml --html coverage.html
 bloodeval migrate fixtures/compat.yaml --out converted.yaml
 bloodeval import-results converted.yaml fixtures/compat.json --out imported
 bloodeval ci converted.yaml --replay imported --out check-results
 ```
+
+Open **coverage.html** to filter the original cases by supported checks and manual work. A blocked conversion exits 2 and still writes the audit for a parsed suite. No partial YAML is produced. A malformed input file can prevent the audit itself. Use a new output path each time. The report includes case descriptions and metric names, so review those before sharing.
 
 The included export is synthetic. Inspect [the input](../fixtures/compat.yaml) and [the saved answer](../fixtures/compat.json). Change the answer, import into a fresh directory and rerun the gate to observe the effect. Models are never called by these commands.
 

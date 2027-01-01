@@ -9,7 +9,7 @@ priv const HELP: str = """
 
     Migration
       import-results SUITE.yaml EXPORT.json|ANSWERS.jsonl --out NEW_DIR
-      migrate CONFIG.yaml [--out NEW.yaml]    Audit or convert declarative Promptfoo tests
+      migrate CONFIG.yaml [--out NEW.yaml] [--html NEW.html]    Audit or convert declarative Promptfoo tests
 
     Suites
       run SUITE.yaml [--case ID] [--json] [--html FILE.html] [--include-text]

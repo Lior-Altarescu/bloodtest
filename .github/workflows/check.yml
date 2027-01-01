@@ -107,9 +107,11 @@ jobs:
           jq -e '.candidates[0].baseline_losses == 0' "$d/next/gate.json"
           sed 's/not-contains/javascript/' fixtures/compat.yaml > "$d/script.yaml"
           code=0
-          /tmp/be migrate "$d/script.yaml" --out "$d/partial.yaml" || code=$?
+          /tmp/be migrate "$d/script.yaml" --out "$d/partial.yaml" --html "$d/audit.html" || code=$?
           test "$code" -eq 2
           test ! -e "$d/partial.yaml"
+          grep -q 'Conversion blocked' "$d/audit.html"
+          grep -q 'javascript' "$d/audit.html"
           code=0
           /tmp/be bench "$d/demo/suite.yaml" --out "$d/history" --cached || code=$?
           test "$code" -eq 2

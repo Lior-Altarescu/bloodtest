@@ -4,7 +4,9 @@
 
 BloodTest compares prompts and models in CI. It can grade saved responses locally, flag regressions against a reviewed baseline and generate a standalone HTML report. The native CLI is written in Blood. A migration audit identifies which declarative Promptfoo checks it can preserve.
 
-## Before public distribution
+The source is public under Apache 2.0. Follow the [Marketplace release plan](marketplace.md) before publishing the first tagged Action.
+
+## Before binary release
 
 - Review the license choice, history, attribution, dependency licenses and binary redistribution terms. Enable a private security reporting channel.
 - Verify a clean main build, downloadable CLI, CLI version, checksum and the installer from a second checkout. Use a release tag and immutable action SHA in external examples.

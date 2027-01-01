@@ -1,5 +1,9 @@
 # Security
 
+[Daily scans and dependency update policy](docs/automation.md#daily-security-checks) · [Report a vulnerability privately](https://github.com/Lior-Altarescu/bloodtest/security/advisories/new)
+
+Only enable `BLOODTEST_LOOPBACK_ONLY=1` for an operator-controlled local chat server. The numeric address, port and path are checked before a live call. HTTP on loopback is unencrypted. Use synthetic data and remove cloud credentials from the environment.
+
 BloodTest is experimental. Use synthetic prompts and test credentials. Blood's TLS stack is unaudited. Live runs can incur charges. Only submit trusted suites and recordings. A recording digest detects stale inputs and does not authenticate the author.
 
 - Keep provider secrets out of untrusted PR jobs. The included action works offline.

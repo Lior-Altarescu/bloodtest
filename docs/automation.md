@@ -10,13 +10,25 @@ Use `bloodtest ci SUITE --replay DIR --baseline previous/results.json --out NEW`
 
 The optional comment job is disabled by default. BLOODTEST_PR_COMMENTS=true enables a single status comment with a link to the Actions report for same-repository PRs. Only the isolated comment job has pull-request write permission. It never checks out or runs PR code. Keep secrets out of PR evals. Use a reviewed action commit for external consumers.
 
+## Daily security checks
+
+All scheduled times are UTC on the default branch. GitHub may delay scheduled runs.
+
+| Time | Check | Result |
+|---|---|---|
+| 05:31 | [Offline checks](../.github/workflows/check.yml) | Gitleaks scans Git history with redaction. Zizmor checks workflows, the composite Action and Dependabot configuration, including published Action advisories. Medium and high severity findings fail the job. The suite is rebuilt and tested. |
+| 06:11 | [Dependabot](../.github/dependabot.yml) | Check GitHub Actions every day. Group routine version PRs after a seven-day cooldown. Security updates are enabled separately in repository settings. |
+| 07:17 | [Dependency alignment](../.github/workflows/alignment.yml) | Check the official SDK and experimental libraries. Produce tested patches for review. |
+
+Review failures under Actions and vulnerability alerts under Security. Pin each scanner by version and SHA-256. When rotating a scanner, verify the official release digest before changing both values. The scheduled jobs use a read-only repository token. The checks do not cover every Blood vulnerability. GitHub's Actions analyzer targets workflow configuration, and the SDK update test verifies compatibility.
+
 ## Alignment
 
-[Dependency alignment](../.github/workflows/alignment.yml) runs Mondays at 07:17 UTC on the default branch or manually. It resolves the latest stable Blood release and verifies the Linux SDK download against its GitHub asset digest. The workspace toolchain and sdk.sha256 supply one installation pin to the CI build and the reusable action.
+[Dependency alignment](../.github/workflows/alignment.yml) runs daily at 07:17 UTC on the default branch or manually. It resolves the latest stable Blood release and verifies the Linux SDK download against its GitHub asset digest. The workspace toolchain and sdk.sha256 supply one installation pin to the CI build and the reusable action.
 
 - Stable updates the compiler and official .Blood packages together. A compiler migration runs when the toolchain changes.
 - Preview also tries the same current upstream development commit for the two experimental Git packages. Those packages can depend on unreleased standard library APIs. A failed preview leaves stable intact.
 - Each candidate must fetch dependencies, verify the lockfile, compile, lint, test and replay the example. A passing track uploads alignment.patch. Inspect the diff, apply one track with git apply and submit a reviewed change. An empty patch indicates no change. No automatic merge or repository write token is needed.
-- Dependabot checks GitHub Actions weekly. The workflow reports the latest Promptfoo tag as an interoperability reminder. Promptfoo is not a runtime dependency. Review its export format and refresh synthetic fixtures when behavior changes.
+- Dependabot checks GitHub Actions daily. The workflow reports the latest Promptfoo tag as an interoperability reminder. Promptfoo is not a runtime dependency. Review its export format and refresh synthetic fixtures when behavior changes.
 
 GitHub only schedules workflows from the default branch. Release binaries are currently Linux x86-64 Actions artifacts. The installer uses the latest successful main push of check.yml and checks the bundled hash. That hash checks file integrity, not publisher identity. Review the repository and workflow before installing.

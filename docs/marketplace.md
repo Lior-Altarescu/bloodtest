@@ -15,6 +15,8 @@ The repository and executable stay named BloodTest. The shorter name matches an 
 
 ## Release gates
 
+Review the [candidate release notes](release-0.5.0.md), [paired measurements](benchmark.md) and [security schedule](automation.md#daily-security-checks). The package smoke check runs inside a fresh local Git repository. An external GitHub consumer and a fork PR remain separate checks.
+
 1. **Merge a verified revision.** Require tests, secret scanning and the AI gate. Keep the checkout and uploads SHA-pinned. Test the composite Action from a separate path with consumer fixtures. Verify failure paths for changed answers and missing data. Check that exported artifacts omit raw text.
 2. **Exercise an external consumer.** Pin the reviewed SHA in a second repository. Use the [example workflow](../README.md#gate-a-pull-request) with the consumer's own suite and fixtures. Exercise a fork PR, a missing baseline, a real regression and a clean pass. Verify the job summary, all five artifacts and the absence of provider secrets. Record build time separately from eval time.
 3. **Prepare the final commit.** Remove the development suffix, refresh documentation and run the clean build again. Download the Linux archive from that exact commit, check SHA256SUMS and smoke-test the extracted CLI. Include the Apache license and runtime notices. Record the exact SHA and known limitations in the release notes. Avoid moving a published version tag.

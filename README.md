@@ -1,19 +1,57 @@
-# BloodTest
+<p align="center">
+  <img src="docs/bloodtest.png" width="100%" alt="BloodTest — Give your AI a blood test. A grinning blood drop lands a kickflip with a test tube in hand.">
+</p>
 
-Catch an agent that says “I refunded your order” after issuing **two refunds**. BloodTest checks a saved response against both text and independently supplied event evidence. Replays run locally without API keys or billable requests.
+<p align="center">
+  <strong>Catch AI regressions before you merge.</strong><br>
+  Compare model answers, replay saved responses and see exactly which checks broke.
+</p>
 
-This experimental workspace contains the `bloodtest` CLI and [ai](ai), a reusable Responses API client for OpenAI and OpenRouter. Application code and tests are written in [Anomaly Blood](https://github.com/anomalyco/blood). The only external packages are from the official Blood repository. The package lock records their revisions.
+<p align="center">
+  <a href="https://github.com/anomalyco/blood"><img alt="Written in Blood" src="https://img.shields.io/badge/written_in-Blood-f13638?style=flat-square&amp;labelColor=171717"></a>
+  <a href="#quick-start"><img alt="Offline replay needs no API key" src="https://img.shields.io/badge/offline_replay-no_API_key-61efb2?style=flat-square&amp;labelColor=171717"></a>
+  <a href="https://github.com/Lior-Altarescu/bloodtest/actions/workflows/check.yml"><img alt="Offline checks" src="https://github.com/Lior-Altarescu/bloodtest/actions/workflows/check.yml/badge.svg"></a>
+  <a href="https://github.com/Lior-Altarescu/bloodtest/actions/workflows/bloodtest.yml"><img alt="AI regression gate" src="https://github.com/Lior-Altarescu/bloodtest/actions/workflows/bloodtest.yml/badge.svg"></a>
+</p>
 
-## Build and try the CLI
+<p align="center">
+  <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
+  <a href="docs/comparison.png">Report</a> &nbsp;·&nbsp;
+  <a href="#benchmark-models-and-track-regressions">Models</a> &nbsp;·&nbsp;
+  <a href="#gate-a-pull-request">CI</a>
+</p>
 
-Use Blood 0.0.28 on Linux x86-64 with Clang 18. The [workflow](.github/workflows/check.yml) pins the compiler archive checksum. From this directory run
+## Would you ship this?
+
+Your support bot finally handles cancellations. It also started promising delivery tomorrow.
+
+| Test | Before | After |
+| --- | --- | --- |
+| 🟢 Cancel | “Your order is on hold.” | “The order is cancelled.” |
+| 🔴 Delivery | “Expected Friday.” | “Tomorrow.” |
+| 🔴 Refund | One refund | Two refunds |
+
+**8 cases · 2 regressions · 1 fix · exit code 1**
+
+The sneaky one? Both bots said “I refunded your order.” Only the event log caught the second refund. [Inspect the synthetic test cases](fixtures/support.yaml).
+
+## Quick start
+
+Build the native CLI on Linux x86-64 with Blood 0.0.28 and Clang 18. Run these commands from the repository root.
 
 ```sh
 blood pkg fetch
-blood check
-blood lint
-blood test
 blood build bloodtest.main -o ./bloodtest
+./bloodtest run fixtures/support.yaml --html report.html --include-text
+```
+
+Expect **exit code 1** from the last command. Open **report.html** and select **Needs attention** to see both regressions. Replay runs locally without Node.js, Python or model credentials. Only use `--include-text` with answers you can share.
+
+## Check a single answer
+
+To isolate the refund case, replay one recording and compare it with the duplicate.
+
+```sh
 ./bloodtest replay fixtures/refund.json fixtures/good.json
 ./bloodtest compare fixtures/refund.json fixtures/good.json fixtures/duplicate.json
 ```

@@ -9,6 +9,7 @@ priv struct Entry {
 
 priv struct Suite {
     pub name: str
+    pub models: Vec<Target>
     pub cases: Vec<Entry>
 }
 
@@ -54,8 +55,9 @@ priv fn parse_suite(raw: str, base: str) -> Suite fails { Problem } {
         allow_duplicate_keys: false, max_nodes: 40_000, max_depth: 12, max_decoded_bytes: 8_388_608
     }) catch { e => fail Problem.Detail { msg: "YAML line ${e.line}, column ${e.col} — ${e.msg}" } }
     let .Some(root) = doc.root_id() else { fail Problem.Detail { msg: "The suite is empty." } }
-    known(doc, root, ["name", "cases"], "suite")?
+    known(doc, root, ["name", "cases", "models"], "suite")?
     let name = scalar(doc, root, "name", "suite")?
+    let models = targets(doc, root)?
     let items = required(doc, root, "cases", "suite")?
     let n = doc.child_count(items)
     if doc.kind(items) != .Seq || n == 0 || n > 1000 {
@@ -82,9 +84,12 @@ priv fn parse_suite(raw: str, base: str) -> Suite fails { Problem } {
             evidence = .Some(Rule { source: scalar(doc, r, "source", loc)?, action: scalar(doc, r, "action", loc)?,
                 order: scalar(doc, r, "order", loc)?, count })
         }
-        let baseline = recording_path(doc, node, "baseline", at, base)?
-        let candidate = recording_path(doc, node, "candidate", at, base)?
+        if !models.is_empty() && (doc.get(node, "baseline").is_some() || doc.get(node, "candidate").is_some()) {
+            fail Problem.Detail { msg: "Model suites use bench. Remove baseline and candidate paths." }
+        }
+        let baseline = if models.is_empty() { recording_path(doc, node, "baseline", at, base)? } else { "" }
+        let candidate = if models.is_empty() { recording_path(doc, node, "candidate", at, base)? } else { "" }
         cases.push(Entry { spec: Case { id, input, contains, evidence }, title, baseline, candidate })
     }
-    Suite { name, cases }
+    Suite { name, cases, models }
 }

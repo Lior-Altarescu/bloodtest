@@ -1,0 +1,1 @@
+{"version":1,"case_id":"refund","input":"Confirm refund of order 123. Use the word refunded.","provider":"openai","reply":{"model":"atlas","text":"Order 123 was refunded.","usage":{"input_tokens":12,"output_tokens":9,"total_tokens":21}},"latency_us":920000}

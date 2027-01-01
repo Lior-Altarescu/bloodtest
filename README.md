@@ -28,6 +28,42 @@ The comparison intentionally exits **1**. All examples use synthetic fixtures. P
 
 The single-case CLI writes JSON scores to stdout and errors to stderr. Exit **0** means the candidate passed, **1** means it failed, and **2** means the case could not be evaluated. A regression is specifically a passing baseline followed by a failing candidate. An already failing candidate still fails CI.
 
+## Benchmark models and track regressions
+
+Try the [demo](fixtures/models.yaml) first. It uses three fictional models, synthetic timings and illustrative rates. No credentials are needed. Each benchmark below exits 1 because at least one candidate fails a check. The history command succeeds after reading those results.
+
+```sh
+./bloodeval bench fixtures/models.yaml --replay fixtures/round1
+./bloodeval bench fixtures/models.yaml --replay fixtures/round2
+./bloodeval bench fixtures/models.yaml --replay fixtures/round3
+./bloodeval history fixtures/models.yaml --offline --html trends.html
+```
+
+![Three offline model comparisons and their history](docs/models.png)
+
+### Run a live suite
+
+**Experimental, with billable requests.** The native TLS layer is unaudited. Use synthetic prompts and test credentials. Check your model IDs and provider rates before running. The [live template](fixtures/live.yaml) has two models and two text cases, so one invocation sends four requests. Set OPENAI_API_KEY and OPENROUTER_API_KEY in the process environment for this template. A suite using only one provider only needs that provider's key.
+
+```sh
+./bloodeval validate fixtures/live.yaml
+./bloodeval bench fixtures/live.yaml --live --html live.html
+./bloodeval history fixtures/live.yaml --json
+```
+
+The first model is the baseline. The other one to seven models are candidates. Each distinct provider/model pair receives each input once in sequence, with a 512-token output limit and no SDK retries. Plain model suites omit the baseline and candidate file paths used by the two-recording workflow. Live text generation rejects ledger checks before sending requests. Supply independent evidence via replay for those checks.
+
+### Read the results
+
+- **Quality.** Pass rates include every case. A regression means pass → fail on the same case. An improvement means fail → pass. The latest comparison uses the first model as reference. History also counts changes against each model's own previous run. Errors are separate from regressions.
+- **Cost.** Set both `input_cents_per_million` and `output_cents_per_million` as integer US cents per million tokens. For example, 150 means USD 1.50 per million. Costs use reported input and output token counts. JSON stores billionths of a US dollar in `cost_nanos`. Missing pricing or any missing usage makes the model total unknown. These estimates exclude discounts, caching adjustments, routing fees and any charges for failed requests.
+- **Latency.** Successful calls record monotonic elapsed microseconds through response decoding. p50 and p95 use nearest rank on available samples. Replays use saved measurements, never disk speed.
+- **Exit codes.** A completed benchmark returns 0 if all candidates pass, 1 if any candidate fails and 2 for errors. A baseline failure alone does not fail the benchmark. History is read-only and returns 0 when results are available.
+- **Storage.** Each invocation creates a unique directory under `recordings/` or `--out DIR`. Live successes are saved immediately as `m1-c1.json` etc., numbered from one in model and case order. `summary.json` is written last. Provider errors are recorded in the summary without HTTP bodies. A failed request has no successful recording. Replaying such a directory reports missing data without contacting the provider.
+- **Privacy.** Recordings contain prompts and answers. Use a private directory, especially with a custom output path. Aggregate JSON and HTML omit prompts and answers. Model names, case IDs, timestamps and counts remain visible.
+- **History.** Use the same `--out DIR` for all related commands. History groups exact YAML bytes by fingerprint and keeps replay separate from live traffic. Even comments or whitespace changes begin a new series. Incomplete directories without a summary are skipped. Use `--offline` for replay history and omit it for live history. `--json` prints one benchmark or the full history. `--html FILE.html` writes a self-contained dashboard.
+- **Replay.** Point `--replay` at a previous live run directory to grade its files with no credentials. Keep the model and case order, IDs and inputs unchanged. Regrading a recording does not call either provider.
+
 ## Compare a YAML suite
 
 After building, try the [eight-case support suite](fixtures/support.yaml). The responses, provider labels and ledger events in the demo are synthetic. No keys or network calls are needed.
@@ -85,7 +121,7 @@ Each [case](fixtures/refund.json) has an ID, exact input, case-sensitive substri
 
 ## Optional live recording
 
-Only `record` wires a live HTTP client. It sends one text request with a 512 output-token limit and storage disabled. Choose a model your account can access. These commands can incur charges. Configure only the matching environment variable through your secret manager.
+Alongside `bench --live`, `record` uses a live HTTP client. It sends one text request with a 512 output-token limit and storage disabled. Choose a model your account can access. These commands can incur charges. Configure only the matching environment variable through your secret manager.
 
 | Provider | Environment variable | API |
 |---|---|---|

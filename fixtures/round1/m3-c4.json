@@ -1,0 +1,1 @@
+{"version":1,"case_id":"returns","input":"State the return window of 30 days.","provider":"openrouter","reply":{"model":"demo/iris","text":"Please return it within 30 days.","usage":{"input_tokens":18,"output_tokens":16,"total_tokens":34}},"latency_us":713000}

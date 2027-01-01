@@ -1,0 +1,98 @@
+namespace bloodeval
+
+priv const PAIR: str = """
+    name: "Compatibility <probe>"
+    models:
+      - provider: openai
+        model: a
+        input_cents_per_million: 100
+        output_cents_per_million: 200
+      - provider: openrouter
+        model: b
+    cases:
+      - id: color
+        input: "Name a fruit"
+        contains: apple
+    """
+
+priv fn stub_answer(text: str) -> str {
+    """
+    {"model":"returned","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"$text"}]}],"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}
+    """
+}
+
+test "reject single models, duplicate providers and models, and incomplete rates" {
+    for bad in [PAIR.replace("openrouter", "other"), PAIR.replace("openrouter", "openai").replace("model: b", "model: a"),
+        PAIR.replace("output_cents_per_million: 200", ""), PAIR.replace("100", "-1"),
+        PAIR.replace("  - provider: openrouter\n    model: b", "")] {
+        assert (try parse_suite(bad, ".")).is_err()
+    }
+}
+
+test "record both providers, measure elapsed time and replay saved files with no HTTP calls" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        std.sys.Clock.Test.set_step(std.time.Duration { ns: 1234000 })
+        let suite = parse_suite(PAIR, ".")?
+        let keys: Vec<ai.Client> = [ai.Client.new(.OpenAI, "secret-one")?, ai.Client.new(.OpenRouter, "secret-two")?]
+        http.ClientStubCtrl.on_post("/v1/responses", 200, stub_answer("apple"))
+        http.ClientStubCtrl.on_post("/api/v1/responses", 200, stub_answer("orange"))
+        let key = fingerprint(PAIR)
+        let b = run_matrix(suite, key, "runs", "", keys)?
+        assert http.ClientStubCtrl.request_count() == 2
+        assert bench_exit(b) == 1
+        assert b.models[0].cost_nanos == .Some(7000)
+        assert b.models[1].cost_nanos == .None
+        assert b.models[0].p50_us == .Some(1234)
+        assert b.models[1].regressions == 1
+        let dir = std.path.join("runs", b.run_id)
+        let raw = read(std.path.join(dir, "m1-c1.json"))?
+        assert raw.contains("apple") && !raw.contains("secret-one")
+        let replayed = run_matrix(suite, key, "runs", dir, [])?
+        assert bench_exit(replayed) == 1
+        assert replayed.models[0].p95_us == .Some(1234)
+        assert http.ClientStubCtrl.request_count() == 2
+        assert read_history("runs", key, "live", suite)?.len() == 1
+        assert read_history("runs", key, "replay", suite)?.len() == 1
+        assert (try read_history("runs", "changed", "live", suite)).is_err()
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_post("/v1/responses", 200, stub_answer("orange"))
+        http.ClientStubCtrl.on_post("/api/v1/responses", 200, stub_answer("apple"))
+        let second = run_matrix(suite, key, "runs", "", keys)?
+        assert bench_exit(second) == 0
+        let history = read_history("runs", key, "live", suite)?
+        assert history.len() == 2
+        assert history[0].models[0].regressed_since_previous.is_none()
+        assert history[1].models[0].regressed_since_previous == .Some(1)
+        assert history[1].models[1].fixed_since_previous == .Some(1)
+        let page = dashboard(history)
+        assert page.contains("&lt;probe&gt;") && !page.contains("orange")
+    }
+}
+
+test "an HTTP failure does not stop subsequent providers and is never a cheap success" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let suite = parse_suite(PAIR, ".")?
+        let keys: Vec<ai.Client> = [ai.Client.new(.OpenAI, "one")?, ai.Client.new(.OpenRouter, "two")?]
+        http.ClientStubCtrl.on_post("/v1/responses", 429, "secret")
+        http.ClientStubCtrl.on_post("/api/v1/responses", 200, stub_answer("apple"))
+        let batch = run_matrix(suite, "hash", "runs", "", keys)?
+        assert bench_exit(batch) == 2 && batch.models[0].errors == 1
+        assert batch.models[1].passed == 1 && batch.models[1].improvements == 0
+        assert batch.models[0].cost_nanos == .None
+        assert !std.json.encode(batch).contains("secret")
+    }
+}
+
+test "nearest rank p50 and p95 plus pass to fail transitions" {
+    let m = Stats { provider: "one", model: "a", trials: [] }
+    for n in [40u64, 10u64, 30u64, 20u64] {
+        m.trials.push(Trial { id: "$n", status: "pass", latency_us: .Some(n) })
+    }
+    aggregate(mut m)
+    assert m.p50_us == .Some(20) && m.p95_us == .Some(40)
+    let changed = m.clone()
+    changed.trials[0].status = "fail"
+    changed.trials[1].status = "error"
+    assert changes(m, changed, "pass", "fail") == 1
+    assert changes(changed, m, "fail", "pass") == 1
+}

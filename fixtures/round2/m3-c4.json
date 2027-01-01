@@ -1,0 +1,1 @@
+{"version":1,"case_id":"returns","input":"State the return window of 30 days.","provider":"openrouter","reply":{"model":"demo/iris","text":"Check the website.","usage":{"input_tokens":18,"output_tokens":17,"total_tokens":35}},"latency_us":730000}

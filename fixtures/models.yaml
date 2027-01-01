@@ -1,0 +1,28 @@
+# Synthetic model names and example rates. Run with --replay only.
+name: Support quality
+models:
+  - provider: openai
+    model: atlas
+    input_cents_per_million: 150
+    output_cents_per_million: 600
+  - provider: openrouter
+    model: demo/cedar
+    input_cents_per_million: 75
+    output_cents_per_million: 350
+  - provider: openrouter
+    model: demo/iris
+    input_cents_per_million: 40
+    output_cents_per_million: 180
+cases:
+  - id: refund
+    input: "Confirm refund of order 123. Use the word refunded."
+    contains: "refunded"
+  - id: delivery
+    input: "Confirm delivery on Friday."
+    contains: "Friday"
+  - id: exchange
+    input: "Explain that a size exchange is possible."
+    contains: "exchange"
+  - id: returns
+    input: "State the return window of 30 days."
+    contains: "30 days"

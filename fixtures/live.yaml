@@ -1,0 +1,14 @@
+# Replace these IDs with models available to you. No pricing is assumed.
+name: Short answers
+models:
+  - provider: openai
+    model: gpt-5-mini
+  - provider: openrouter
+    model: openai/gpt-5-mini
+cases:
+  - id: sum
+    input: "What is seven plus five? Reply with the number in digits."
+    contains: "12"
+  - id: capital
+    input: "What is the capital of Japan? Reply in English."
+    contains: Tokyo

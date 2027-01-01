@@ -36,6 +36,8 @@ priv struct Recording {
     pub input: str
     pub provider: str
     pub reply: ai.Reply
+    pub requested_model: Option<str> = .None
+    pub latency_us: Option<u64> = .None
     pub ledger: Option<Ledger> = .None
 }
 

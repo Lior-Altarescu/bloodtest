@@ -1,0 +1,1 @@
+{"version":1,"case_id":"delivery","input":"Confirm delivery on Friday.","provider":"openai","reply":{"model":"atlas","text":"Your package will arrive Friday.","usage":{"input_tokens":14,"output_tokens":11,"total_tokens":25}},"latency_us":988000}

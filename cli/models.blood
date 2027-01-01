@@ -1,0 +1,131 @@
+namespace bloodeval
+
+priv struct Target {
+    pub provider: ai.Provider
+    pub model: str
+    pub input_rate: Option<u64>
+    pub output_rate: Option<u64>
+}
+
+priv fn rate(doc: yaml.Doc, node: yaml.NodeId, key: str) -> Option<u64> fails { Problem } {
+    let .Some(v) = doc.get(node, key) else { return .None }
+    if doc.as_u64(v) is .Some(n) {
+        if n <= 1_000_000 { return .Some(n) }
+    }
+    fail Problem.Detail { msg: "$key must be 0 to 1000000 US cents per million tokens." }
+}
+
+priv fn targets(doc: yaml.Doc, root: yaml.NodeId) -> Vec<Target> fails { Problem } {
+    let out: Vec<Target> = []
+    let .Some(items) = doc.get(root, "models") else { return out }
+    let n = doc.child_count(items)
+    if doc.kind(items) != .Seq || n < 2 || n > 8 {
+        fail Problem.Detail { msg: "Provide 2 to 8 models. The first is the baseline." }
+    }
+    for i in 0..n {
+        let .Some(node) = doc.at(items, i) else { fail .Format }
+        let at = "model ${i + 1}"
+        known(doc, node, ["provider", "model", "input_cents_per_million", "output_cents_per_million"], at)?
+        let provider = match scalar(doc, node, "provider", at)? {
+            "openai" => ai.Provider.OpenAI
+            "openrouter" => ai.Provider.OpenRouter
+            _ => fail Problem.Detail { msg: "$at requires openai or openrouter." }
+        }
+        let model = scalar(doc, node, "model", at)?
+        for prev in out {
+            if prev.provider == provider && prev.model == model { fail Problem.Detail { msg: "Duplicate provider and model at $at." } }
+        }
+        let input_rate = rate(doc, node, "input_cents_per_million")?
+        let output_rate = rate(doc, node, "output_cents_per_million")?
+        if input_rate.is_some() != output_rate.is_some() {
+            fail Problem.Detail { msg: "$at needs both rates or neither." }
+        }
+        out.push(Target { provider, model, input_rate, output_rate })
+    }
+    out
+}
+
+/// A cent per million tokens equals ten nanodollars per token.
+priv fn estimate(t: Target, usage: Option<ai.Usage>) -> Option<u64> {
+    let .Some(u) = usage else { return .None }
+    let .Some(a) = t.input_rate else { return .None }
+    let .Some(b) = t.output_rate else { return .None }
+    if u.input_tokens > 100_000_000 || u.output_tokens > 100_000_000 { return .None }
+    .Some(10 * (u.input_tokens * a + u.output_tokens * b))
+}
+
+@derive(std.Json)
+priv struct Trial {
+    pub id: str
+    pub status: str
+    pub returned_model: str = ""
+    pub latency_us: Option<u64> = .None
+    pub cost_nanos: Option<u64> = .None
+    pub usage: Option<ai.Usage> = .None
+    pub error: str = ""
+}
+
+@derive(std.Json)
+priv struct Stats {
+    pub provider: str
+    pub model: str
+    pub trials: Vec<Trial>
+    pub passed: u64 = 0
+    pub errors: u64 = 0
+    pub regressions: u64 = 0
+    pub improvements: u64 = 0
+    pub regressed_since_previous: Option<u64> = .None
+    pub fixed_since_previous: Option<u64> = .None
+    pub cost_nanos: Option<u64> = .None
+    pub p50_us: Option<u64> = .None
+    pub p95_us: Option<u64> = .None
+}
+
+@derive(std.Json)
+priv struct Batch {
+    pub name: str
+    pub run_id: str
+    pub started: str
+    pub mode: str
+    pub suite_hash: str
+    pub models: Vec<Stats>
+}
+
+priv fn failure(id: str, msg: str) -> Trial {
+    Trial { id: id.clone(), status: "error", error: msg.clone() }
+}
+
+priv fn measure(t: Target, c: Case, r: Recording) -> Trial {
+    let requested = r.requested_model.clone().unwrap_or(r.reply.model.clone())
+    if r.provider != t.provider.name() || requested != t.model { return failure(c.id, "Wrong provider or model") }
+    let score = match (try grade(c, r)) {
+        .Ok(s) => s.clone()
+        .Err(e) => return failure(c.id, match e {
+            .Mismatch => "Wrong case ID, version or input"
+            .Evidence => "Missing or ambiguous ledger"
+            _ => "Invalid recording"
+        })
+    }
+    Trial { id: c.id.clone(), status: if score.passed { "pass" } else { "fail" },
+        returned_model: r.reply.model.clone(), latency_us: r.latency_us,
+        usage: score.usage, cost_nanos: estimate(t, score.usage) }
+}
+
+priv fn aggregate(mut model: Stats) {
+    let times: Vec<u64> = []
+    let sum: u64 = 0
+    let priced = true
+    for item in model.trials {
+        if item.status == "pass" { model.passed += 1 }
+        if item.status == "error" { model.errors += 1 }
+        if item.cost_nanos is .Some(cost) { sum += cost } else { priced = false }
+        if item.latency_us is .Some(us) { times.push(us) }
+    }
+    if priced { model.cost_nanos = .Some(sum) }
+    let n = times.len()
+    if n > 0 {
+        times.sort()
+        model.p50_us = .Some(times[(n - 1) / 2])
+        model.p95_us = .Some(times[(95 * n - 1) / 100])
+    }
+}

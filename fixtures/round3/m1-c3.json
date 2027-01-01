@@ -1,0 +1,1 @@
+{"version":1,"case_id":"exchange","input":"Explain that a size exchange is possible.","provider":"openai","reply":{"model":"atlas","text":"We cannot help.","usage":{"input_tokens":16,"output_tokens":13,"total_tokens":29}},"latency_us":1056000}

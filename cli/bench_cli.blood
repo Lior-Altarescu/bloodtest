@@ -1,0 +1,98 @@
+namespace bloodeval
+
+priv fn needs_network(args: Vec<str>) -> bool {
+    if args.is_empty() { return false }
+    if args[0] == "record" { return true }
+    if args[0] == "bench" {
+        for word in args { if word == "--live" { return true } }
+    }
+    false
+}
+
+priv fn fingerprint(raw: str) -> str {
+    let digest = std.hash.blake3(raw)
+    let key: str = ""
+    std.enc.push_hex(mut key, digest, 32)
+    key
+}
+
+priv fn benchmark(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fails { Problem } {
+    if args.len() < 2 { fail .Arguments }
+    let history = args[0] == "history"
+    let online = false
+    let offline = false
+    let json = false
+    let root: str = ""
+    let source: str = ""
+    let output: str = ""
+    let i: u64 = 2
+    while i < args.len() {
+        let arg = args[i]
+        i += 1
+        if arg == "--json" && !json { json = true; continue }
+        if arg == "--live" && !history && !online { online = true; continue }
+        if arg == "--offline" && history && !offline { offline = true; continue }
+        if (arg == "--out" && root.is_empty()) || (arg == "--html" && output.is_empty()) ||
+            (arg == "--replay" && !history && source.is_empty()) {
+            if i >= args.len() || args[i].starts_with("--") || args[i].trim().is_empty() { fail .Arguments }
+            if arg == "--out" { root = args[i].clone() }
+            else if arg == "--html" { output = args[i].clone() }
+            else { source = args[i].clone() }
+            i += 1
+        } else { fail Problem.Detail { msg: "Unexpected option '$arg'. See bloodeval --help." } }
+    }
+    if root.is_empty() { root = "recordings" }
+    if !history && online == !source.is_empty() {
+        fail Problem.Detail { msg: "Choose exactly one of --live or --replay DIR." }
+    }
+    if !output.is_empty() && (!output.ends_with(".html") || std.path.normalize(output) == std.path.normalize(args[1])) {
+        fail Problem.Detail { msg: "Choose a separate .html output file." }
+    }
+    let raw = read(args[1])?
+    let s = parse_suite(raw, ".")?
+    if s.models.is_empty() { fail Problem.Detail { msg: "bench requires a models list in the suite." } }
+    let hash = fingerprint(raw)
+    let mode = if offline || !source.is_empty() { "replay" } else { "live" }
+    let selected: str = ""
+    let code: u8 = 0
+    if !history {
+        let clients: Vec<ai.Client> = []
+        if online {
+            for item in s.cases {
+                if item.spec.evidence.is_some() {
+                    fail Problem.Detail { msg: "Text generation cannot verify ledger actions. Use --replay with independent evidence." }
+                }
+            }
+            for t in s.models {
+                let client = ai.Client.from_env(t.provider) catch { e =>
+                    fail Problem.Detail { msg: "Missing ${t.provider.name()} API key. No requests sent." }
+                }
+                clients.push(client)
+            }
+            std.sys.Stdio.eprintln("Sending ${s.cases.len() * s.models.len()} requests. Saving private inputs and answers under $root.")
+        }
+        let batch = run_matrix(s, hash, root, source, clients)?
+        selected = batch.run_id.clone()
+        code = bench_exit(batch)
+        std.sys.Stdio.eprintln("Saved $root/${batch.run_id}/summary.json")
+    }
+    let runs = read_history(root, hash, mode, s)?
+    if !history {
+        while !runs.is_empty() && runs[runs.len()-1].run_id != selected {
+            let _ = runs.pop() catch { e => fail Problem.Format }
+        }
+        if runs.is_empty() { fail Problem.Detail { msg: "Could not reload the saved summary." } }
+    }
+    let latest = runs[runs.len()-1]
+    if !output.is_empty() {
+        let page = dashboard(runs)
+        std.sys.Fs.write_atomic(output, page) catch { e => fail Problem.Detail { msg: "Cannot write $output." } }
+        std.sys.Stdio.eprintln("Report saved to $output")
+    }
+    if json {
+        if history { emit(std.json.encode(runs))? } else { emit(std.json.encode(latest))? }
+    } else {
+        if history { for b in runs { emit(board(b))? } } else { emit(board(latest))? }
+    }
+    code
+}

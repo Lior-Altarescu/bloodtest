@@ -1,0 +1,1 @@
+{"version":1,"case_id":"exchange","input":"Explain that a size exchange is possible.","provider":"openrouter","reply":{"model":"demo/iris","text":"We cannot help.","usage":{"input_tokens":16,"output_tokens":15,"total_tokens":31}},"latency_us":662000}

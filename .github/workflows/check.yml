@@ -50,3 +50,17 @@ jobs:
           check_exit 2 run fixtures/support.yaml --case typo
           check_exit 2 run fixtures/support.yaml --html
           check_exit 2 run fixtures/support.yaml --json --json
+      - name: Verify model history without provider credentials
+        run: |
+          set -eu
+          unset OPENAI_API_KEY OPENROUTER_API_KEY
+          d=$(mktemp -d)
+          check_exit() { want=$1; shift; actual=0; /tmp/be "$@" || actual=$?; echo "exit $actual expected $want"; test "$actual" -eq "$want"; }
+          check_exit 2 bench fixtures/live.yaml --out "$d" --live
+          check_exit 2 bench fixtures/models.yaml --out "$d"
+          check_exit 1 bench fixtures/models.yaml --replay fixtures/round1 --out "$d"
+          check_exit 1 bench fixtures/models.yaml --replay fixtures/round2 --out "$d"
+          check_exit 1 bench fixtures/models.yaml --replay fixtures/round3 --out "$d"
+          check_exit 0 history fixtures/models.yaml --offline --out "$d" --html /tmp/trends.html
+          test -s /tmp/trends.html
+          check_exit 2 history fixtures/models.yaml --out "$d"

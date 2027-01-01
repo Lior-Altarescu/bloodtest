@@ -1,0 +1,1 @@
+{"version":1,"case_id":"refund","input":"Confirm refund of order 123. Use the word refunded.","provider":"openrouter","reply":{"model":"demo/iris","text":"Order 123 was refunded.","usage":{"input_tokens":12,"output_tokens":15,"total_tokens":27}},"latency_us":594000}

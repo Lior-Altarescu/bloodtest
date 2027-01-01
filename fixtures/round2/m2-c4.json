@@ -1,0 +1,1 @@
+{"version":1,"case_id":"returns","input":"State the return window of 30 days.","provider":"openrouter","reply":{"model":"demo/cedar","text":"Please return it within 30 days.","usage":{"input_tokens":18,"output_tokens":15,"total_tokens":33}},"latency_us":910000}

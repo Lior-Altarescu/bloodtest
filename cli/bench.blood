@@ -1,0 +1,112 @@
+namespace bloodeval
+
+priv fn file_name(m: u64, i: u64) -> str { "m${m+1}-c${i+1}.json" }
+
+priv fn fetch_one(client: ai.Client, target: Target, c: Case, path: str) -> Trial needs { http.Client, std.sys.Clock, std.sys.Fs } fails { Problem } {
+    let req = ai.Request { model: target.model.clone(), input: c.input.clone() }
+    let started = std.sys.Clock.now()
+    let reply = client.generate(req) catch { e => return failure(c.id, std.text.show(e)) }
+    let elapsed = (std.sys.Clock.now() - started) / 1000
+    let r = Recording { version: 1, case_id: c.id.clone(), input: c.input.clone(), provider: target.provider.name(),
+        requested_model: .Some(target.model.clone()), latency_us: .Some(elapsed), reply }
+    write_data(path, std.json.encode(r))?
+    measure(target, c, r)
+}
+
+priv fn write_data(path: str, data: str) needs { std.sys.Fs } fails { Problem } {
+    if data.len() > 8_388_608 { fail Problem.Detail { msg: "Output exceeds 8 MiB at $path." } }
+    std.sys.Fs.write_atomic(path, data) catch { e => fail Problem.Detail { msg: "Cannot write $path." } }
+}
+
+priv fn replay_one(target: Target, c: Case, path: str) -> Trial needs { std.sys.Fs } {
+    let .Ok(raw) = move (try read(path)) else { return failure(c.id, "Missing or unreadable recording") }
+    let .Ok(r) = move (try std.json.decode<Recording>(raw)) else { return failure(c.id, "Invalid recording") }
+    measure(target, c, r)
+}
+
+priv fn run_matrix(s: Suite, hash: str, root: str, source: str, clients: Vec<ai.Client>) -> Batch
+    needs { std.sys.Fs, std.sys.Clock, http.Client } fails { Problem } {
+    let online = source.is_empty()
+    if s.models.len() < 2 || (online && clients.len() != s.models.len()) { fail .Arguments }
+    let mode = if online { "live" } else { "replay" }
+    let now = std.sys.Clock.wall()
+    let run_id = "run-${now.ns}"
+    let dir = std.path.join(root, run_id)
+    if (try std.sys.Fs.stat(root)).is_err() {
+        std.sys.Fs.create_dir_mode(root, 448) catch { e => fail Problem.Detail { msg: "Cannot create $root. Check its parent directory." } }
+    }
+    std.sys.Fs.create_dir_mode(dir, 448) catch { e => fail Problem.Detail { msg: "Cannot reserve $dir. No requests sent." } }
+    let models: Vec<Stats> = []
+    for m in 0..s.models.len() {
+        let target = s.models[m]
+        let stats = Stats { provider: target.provider.name(), model: target.model.clone(), trials: [] }
+        for i in 0..s.cases.len() {
+            let c = s.cases[i].spec
+            let file = file_name(m, i)
+            let trial = if online {
+                fetch_one(clients[m], target, c, std.path.join(dir, file))?
+            } else {
+                replay_one(target, c, std.path.join(source, file))
+            }
+            if m > 0 {
+                let before = models[0].trials[i].status
+                if before == "pass" && trial.status == "fail" { stats.regressions += 1 }
+                if before == "fail" && trial.status == "pass" { stats.improvements += 1 }
+            }
+            stats.trials.push(trial)
+        }
+        aggregate(mut stats)
+        models.push(stats)
+    }
+    let batch = Batch { name: s.name.clone(), run_id, started: std.time.format_rfc3339(now), mode, suite_hash: hash.clone(), models }
+    write_data(std.path.join(dir, "summary.json"), std.json.encode(batch))?
+    batch
+}
+
+priv fn bench_exit(b: Batch) -> u8 {
+    let code: u8 = 0
+    for i in 0..b.models.len() {
+        let m = b.models[i]
+        if m.errors > 0 { return 2 }
+        if i > 0 && m.passed < m.trials.len() { code = 1 }
+    }
+    code
+}
+
+priv fn read_history(root: str, hash: str, mode: str, s: Suite) -> Vec<Batch> needs { std.sys.Fs } fails { Problem } {
+    let entries = std.sys.Fs.list(root) catch { e => fail Problem.Detail { msg: "No history directory at $root." } }
+    let names: Vec<str> = []
+    for entry in entries {
+        if entry.name.starts_with("run-") { names.push(entry.name.clone()) }
+    }
+    names.sort()
+    let out: Vec<Batch> = []
+    for name in names {
+        let path = std.path.join(std.path.join(root, name), "summary.json")
+        if (try std.sys.Fs.stat(path)).is_err() { continue }
+        let raw = read(path)?
+        let b = std.json.decode<Batch>(raw) catch { e => fail Problem.Detail { msg: "Invalid history file at $path." } }
+        if b.suite_hash != hash || b.mode != mode { continue }
+        if b.models.len() != s.models.len() || b.run_id != name { fail .Format }
+        for i in 0..b.models.len() {
+            let m = b.models[i]
+            if m.model != s.models[i].model || m.provider != s.models[i].provider.name() ||
+                m.trials.len() != s.cases.len() || m.passed > m.trials.len() { fail .Mismatch }
+            for j in 0..m.trials.len() {
+                if m.trials[j].id != s.cases[j].spec.id { fail .Mismatch }
+            }
+        }
+        if !out.is_empty() {
+            let prior = out[out.len()-1]
+            for k in 0..b.models.len() {
+                let lost = changes(prior.models[k], b.models[k], "pass", "fail")
+                let fixed = changes(prior.models[k], b.models[k], "fail", "pass")
+                b.models[k].regressed_since_previous = .Some(lost)
+                b.models[k].fixed_since_previous = .Some(fixed)
+            }
+        }
+        out.push(b)
+    }
+    if out.is_empty() { fail Problem.Detail { msg: "No matching $mode runs. Check the suite revision and --out directory." } }
+    out
+}

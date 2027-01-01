@@ -1,0 +1,1 @@
+{"version":1,"case_id":"sarcasm","input":"Label the sentiment of this review: Great, another charger that stopped working.","provider":"openai","reply":{"model":"demo-model","text":"{\"sentiment\":\"positive\"}","usage":{"input_tokens":19,"output_tokens":7,"total_tokens":26}},"latency_us":280000}

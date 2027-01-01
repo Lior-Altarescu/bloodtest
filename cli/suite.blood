@@ -1,6 +1,7 @@
 namespace bloodtest
 
 priv struct Entry {
+    pub vars: Vec<Binding> = []
     pub spec: Case
     pub title: str
     pub baseline: str
@@ -8,6 +9,7 @@ priv struct Entry {
 }
 
 priv struct Suite {
+    pub dataset_hash: str = ""
     pub name: str
     pub models: Vec<Target>
     pub cases: Vec<Entry>
@@ -51,11 +53,19 @@ priv fn recording_path(doc: yaml.Doc, node: yaml.NodeId, key: str, at: str, base
 }
 
 priv fn parse_suite(raw: str, base: str) -> Suite fails { Problem } {
-    let doc = yaml.parse_with(raw, yaml.Options {
+    let doc = suite_doc(raw)?
+    inline_suite(doc, base)?
+}
+
+priv fn suite_doc(raw: str) -> yaml.Doc fails { Problem } {
+    yaml.Doc.parse(raw, yaml.Options {
         allow_duplicate_keys: false, max_nodes: 40_000, max_depth: 12, max_decoded_bytes: 8_388_608
     }) catch { e => fail Problem.Detail { msg: "YAML line ${e.line}, column ${e.col} — ${e.msg}" } }
+}
+
+priv fn inline_suite(doc: yaml.Doc, base: str) -> Suite fails { Problem } {
     let .Some(root) = doc.root_id() else { fail Problem.Detail { msg: "The suite is empty." } }
-    known(doc, root, ["name", "cases", "models"], "suite")?
+    known(doc, root, ["name", "cases", "models", "prompts"], "suite")?
     let name = scalar(doc, root, "name", "suite")?
     let models = targets(doc, root)?
     let items = required(doc, root, "cases", "suite")?
@@ -68,13 +78,17 @@ priv fn parse_suite(raw: str, base: str) -> Suite fails { Problem } {
     for i in 0..n {
         let .Some(node) = doc.at(items, i) else { fail .Format }
         let at = "case ${i + 1}"
-        known(doc, node, ["id", "title", "input", "contains", "baseline", "candidate", "evidence"], at)?
+        known(doc, node, ["id", "title", "input", "contains", "baseline", "candidate", "evidence", "assertions", "vars", "min_percent"], at)?
         let id = scalar(doc, node, "id", at)?
         if ids.contains(id) { fail Problem.Detail { msg: "Duplicate case ID '$id'." } }
         ids.insert(id.clone(), true)
         let title = if doc.get(node, "title") is .Some(_) { scalar(doc, node, "title", at)? } else { id.clone() }
+        let vars = bindings(doc,node)?
+        for v in vars { if v.key == "input" { fail Problem.Detail { msg:"Set input on the case, outside vars." } } }
         let input = scalar(doc, node, "input", at)?
-        let contains = scalar(doc, node, "contains", at)?
+        let min_percent = threshold(doc,node)?
+        let assertions = rules(doc, node, at)?
+        let contains = if assertions.is_empty() || doc.get(node,"contains").is_some() { scalar(doc, node, "contains", at)? } else { "" }
         let evidence: Option<Rule> = .None
         if doc.get(node, "evidence") is .Some(r) {
             let loc = "$at.evidence"
@@ -89,7 +103,9 @@ priv fn parse_suite(raw: str, base: str) -> Suite fails { Problem } {
         }
         let baseline = if models.is_empty() { recording_path(doc, node, "baseline", at, base)? } else { "" }
         let candidate = if models.is_empty() { recording_path(doc, node, "candidate", at, base)? } else { "" }
-        cases.push(Entry { spec: Case { id, input, contains, evidence }, title, baseline, candidate })
+        cases.push(Entry { vars, spec: Case { id, input, min_percent, contains, assertions, evidence }, title, baseline, candidate })
     }
-    Suite { name, cases, models }
+    let suite = Suite { name, cases, models }
+    check_inputs(suite)?
+    suite
 }

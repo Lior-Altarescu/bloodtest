@@ -21,10 +21,9 @@ priv fn stub_answer(text: str) -> str {
     """
 }
 
-test "reject single models, duplicate providers and models, and incomplete rates" {
+test "reject duplicate providers and models, and incomplete rates" {
     for bad in [PAIR.replace("openrouter", "other"), PAIR.replace("openrouter", "openai").replace("model: b", "model: a"),
-        PAIR.replace("output_cents_per_million: 200", ""), PAIR.replace("100", "-1"),
-        PAIR.replace("  - provider: openrouter\n    model: b", "")] {
+        PAIR.replace("output_cents_per_million: 200", ""), PAIR.replace("100", "-1")] {
         assert (try parse_suite(bad, ".")).is_err()
     }
 }

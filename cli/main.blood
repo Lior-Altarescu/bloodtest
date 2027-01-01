@@ -1,7 +1,15 @@
 namespace bloodtest
 
 priv const HELP: str = """
-    BloodTest   /   Compare AI responses and verify their side effects
+    BloodTest   /   Compare prompts and models against the same test cases
+
+    Quick start
+      init NEW_DIR                Create a synthetic offline suite and sample answers
+      eval                        Alias for bench
+
+    Migration
+      import-results SUITE.yaml EXPORT.json|ANSWERS.jsonl --out NEW_DIR
+      migrate CONFIG.yaml [--out NEW.yaml] [--html NEW.html]    Audit or convert declarative Promptfoo tests
 
     Suites
       run SUITE.yaml [--case ID] [--json] [--html FILE.html] [--include-text]
@@ -9,12 +17,12 @@ priv const HELP: str = """
       validate SUITE.yaml         Check YAML and rules without opening recordings
 
     Model benchmarks
-      bench SUITE.yaml (--live | --replay DIR) [--out DIR] [--html FILE.html] [--json]
+      bench SUITE.yaml (--live | --replay DIR | --cached) [--repeat N] [--out DIR] [--html FILE.html] [--json] [--include-text]
       history SUITE.yaml [--offline] [--out DIR] [--html FILE.html] [--json]
       --out defaults to recordings. History defaults to live runs.
 
     Continuous integration
-      ci SUITE.yaml [--out NEW_DIR] [--replay DIR | --live]
+      ci SUITE.yaml [--baseline RESULTS.json] [--out NEW_DIR] [--replay DIR | --live]
          [--min-pass 100] [--max-regressions 0] [--max-p95-ms N] [--max-cost-microusd N]
 
     Individual JSON cases
@@ -23,7 +31,7 @@ priv const HELP: str = """
       import CASE PROVIDER RAW_RESPONSE OUT
       record CASE PROVIDER MODEL OUT
 
-    Try  bloodtest run fixtures/support.yaml --html report.html
+    Try  bloodtest bench fixtures/prompts.yaml --replay fixtures/prompts --html report.html
     Only record, ci --live and bench --live send requests. Charges may apply.
     Exit 0  pass     1  failed check     2  invalid input or missing evidence
     """
@@ -57,7 +65,7 @@ priv fn suite_command(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs } 
         fail Problem.Detail { msg: "--include-text requires --html or --json." }
     }
     let raw = read(path) catch { e => fail Problem.Detail { msg: "Cannot read UTF-8 suite '$path' (8 MiB limit)." } }
-    let suite = parse_suite(raw, std.path.parent(path) ?? ".")?
+    let suite = load_suite(raw, std.path.parent(path) ?? ".")?
     if args[0] == "validate" {
         emit("Valid  ·  ${suite.name}  ·  ${suite.cases.len()} cases")?
         return 0
@@ -116,10 +124,16 @@ priv fn run(args: Vec<str>) -> u8 needs { std.sys.Host, http.Client } fails { Pr
         return 0
     }
     let command = args[0]
+    if command=="init" {
+        if args.len()!=2 { fail .Arguments }
+        return starter(args[1])?
+    }
+    if command == "import-results" { return import_command(args)? }
+    if command == "migrate" { return migrate_command(args)? }
     if command == "ci" { return ci_command(args)? }
-    if command == "bench" || command == "history" { return benchmark(args)? }
+    if command == "bench" || command == "eval" || command == "history" { return benchmark(args)? }
     if command == "run" || command == "list" || command == "validate" { return suite_command(args)? }
-    if command == "--version" { emit("BloodTest 0.3.0-dev")?; return 0 }
+    if command == "--version" { emit("BloodTest 0.4.0-dev")?; return 0 }
     let n: u64 = match command {
         "replay" => 3
         "compare" => 4

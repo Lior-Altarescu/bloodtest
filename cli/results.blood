@@ -40,7 +40,7 @@ priv fn inspect(c: Case, path: str, include_text: bool) -> Side needs { std.sys.
         let reason = match err {
             .File => "Recording unreadable or over 8 MiB"
             .Mismatch => "Case ID, input or version mismatch"
-            .Evidence => "Missing or ambiguous ledger evidence"
+            .Evidence => "Missing or invalid grading evidence"
             _ => "Invalid recording"
         }
         Side { error: reason }

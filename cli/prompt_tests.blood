@@ -1,0 +1,73 @@
+namespace bloodtest
+
+test "grade each assertion independently and reject malformed rules" {
+    let r = Recording { version:1, case_id:"a", input:"prompt", provider:"openai", reply:ai.Reply { model:"m", text:"apple" } }
+    let c = Case { id:"a", input:"prompt", assertions:[
+        Assertion { kind:"exact", value:"apple" }, Assertion { kind:"regex", value:"^ap+le$$" },
+        Assertion { kind:"not-contains", value:"banana" }
+    ] }
+    assert grade(c,r)?.passed
+    c.assertions.push(Assertion { kind:"json" })
+    let s = grade(c,r)?
+    assert !s.passed && s.findings.len() == 4 && !s.findings[3].ok
+    assert (try verify_assertion(Assertion { kind:"regex", value:"[" })).is_err()
+    let schema = Assertion { kind:"schema", value:"{\"type\":\"object\",\"required\":[\"id\"]}" }
+    r.reply.text = "{}"
+    assert !assess(schema, r)?.ok
+    r.reply.text = "{\"id\":1}"
+    assert assess(schema,r)?.ok
+}
+
+test "load quoted CSV and JSONL and bind history to the dataset" {
+    let rows = examples("id,input,expected\r\nq,\"one, two\",two\r\n", "d.csv")?
+    assert rows.len() == 1 && rows[0].input == "one, two"
+    assert (try examples("id,input\nx,y", "x.csv")).is_err()
+    let yaml_text = """
+        name: Test
+        models:
+          - provider: openai
+            model: m
+        prompts:
+          - label: A
+            template: 'A {{input}}'
+          - label: B
+            template: 'B {{input}}'
+        dataset: q.jsonl
+        assertions:
+          - kind: exact
+            value: '{{expected}}'
+        """
+    provide { std.sys.MemFs } {
+        let row = "{\"id\":\"q\",\"input\":\"Question\",\"expected\":\"apple\"}\n"
+        write_data("q.jsonl", row)?
+        let s = load_suite(yaml_text, ".")?
+        assert s.models.len() == 2 && s.cases[0].spec.assertions[0].value == "apple"
+        write_data("q.jsonl", row.replace("apple", "pear"))?
+        let s2 = load_suite(yaml_text, ".")?
+        assert revision(yaml_text,s) != revision(yaml_text,s2)
+        write_data("q.jsonl", "${row}${row}")?
+        assert (try load_suite(yaml_text, ".")).is_err()
+        assert (try load_suite(yaml_text.replace("B {{input}}","{{answer}}"), ".")).is_err()
+    }
+}
+
+test "grade with a stub judge and reordered embedding pair, reject stale grades" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        let client = ai.Client.new(.OpenAI, "test")?
+        http.ClientStubCtrl.on_post("/v1/responses", 200, stub_answer("{\\\"score\\\":81}"))
+        http.ClientStubCtrl.on_post("/v1/embeddings", 200, "{\"object\":\"list\",\"data\":[{\"index\":1,\"embedding\":[0.8,0.6]},{\"index\":0,\"embedding\":[1.0,0.0]}]}")
+        let c = Case { id:"q", input:"Name a fruit", assertions:[
+            Assertion { kind:"judge", model:"judge", value:"A fruit", count:81 },
+            Assertion { kind:"similarity", model:"embed", value:"pear", count:75 }
+        ] }
+        let r = Recording { version:1, case_id:"q", input:c.input.clone(), provider:"openai", reply:ai.Reply { model:"m", text:"apple" } }
+        assert (try grade(c,r)).is_err()
+        collect_grades(client, c, mut r)?
+        assert grade(c,r)?.passed
+        c.assertions[1].count = 90
+        assert !grade(c,r)?.passed
+        r.reply.text = "changed"
+        assert (try grade(c,r)).is_err()
+        assert http.ClientStubCtrl.request_count() == 2
+    }
+}

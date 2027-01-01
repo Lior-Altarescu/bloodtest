@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/hashgraph-online/awesome-blood/main/schema/blood-resource-v1.1.0.schema.json",
+  "specVersion": "1.1.0",
+  "name": "BloodTest",
+  "kind": "cli-tool",
+  "summary": "Native Blood CLI for replaying AI responses, comparing prompts, and checking regressions in CI.",
+  "url": "https://github.com/Lior-Altarescu/bloodtest",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Lior-Altarescu/bloodtest"
+  },
+  "documentation": "https://github.com/Lior-Altarescu/bloodtest/blob/main/README.md",
+  "blood": {
+    "testedVersions": [
+      "0.0.30"
+    ],
+    "notes": "Tested offline on Linux x86-64. Blood is pre-alpha and its TLS stack is unaudited."
+  }
+}

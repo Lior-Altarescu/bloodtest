@@ -1,0 +1,80 @@
+namespace bloodtest
+
+@derive(std.Json)
+priv struct Example {
+    pub id: str
+    pub input: str
+    pub expected: str
+}
+
+priv fn examples(raw: str, path: str) -> Vec<Example> fails { Problem } {
+    let rows: Vec<Example> = []
+    if path.ends_with(".jsonl") {
+        for line in raw.split("\n") {
+            if line.trim().is_empty() { continue }
+            let item = std.json.decode<Example>(line) catch { e => fail Problem.Detail { msg: "Expected id, input and expected strings in $path, record ${rows.len()+1}." } }
+            rows.push(item)
+            if rows.len() > 1000 { fail .Format }
+        }
+    } else if path.ends_with(".csv") {
+        let data: [u8] = raw
+        let cur = csv.Cursor.new(csv.bom_len(data), 1)
+        let rec = csv.OwnedRecord.new()
+        let opts = csv.Options { strict_quotes: true, max_fields_per_row: 3 }
+        let header = true
+        while true {
+            let next = cur.next_record(data, opts, mut rec) catch { e => fail Problem.Format }
+            let .Some(row) = next else { break }
+            if row.fields != 3 { fail .Format }
+            let id = std.text.from_utf8_slice(rec.field(0)) catch { e => fail Problem.Format }
+            let input = std.text.from_utf8_slice(rec.field(1)) catch { e => fail Problem.Format }
+            let expected = std.text.from_utf8_slice(rec.field(2)) catch { e => fail Problem.Format }
+            if header {
+                if id != "id" || input != "input" || expected != "expected" { fail Problem.Detail { msg: "CSV header must be id,input,expected." } }
+                header = false
+            } else {
+                rows.push(Example { id, input, expected })
+                if rows.len() > 1000 { fail .Format }
+            }
+        }
+    } else { fail Problem.Detail { msg: "Use a .csv or .jsonl dataset." } }
+    if rows.is_empty() { fail .Format }
+    rows
+}
+
+priv fn load_suite(raw: str, base: str) -> Suite needs { std.sys.Fs } fails { Problem } {
+    let doc = suite_doc(raw)?
+    let .Some(root) = doc.root_id() else { fail .Format }
+    if !doc.get(root, "dataset").is_some() { return inline_suite(doc, base)? }
+    known(doc, root, ["name","models","prompts","dataset","assertions","min_percent"], "suite")?
+    let name = scalar(doc, root, "name", "suite")?
+    let models = targets(doc, root)?
+    let checks = rules(doc, root, "suite")?
+    if models.is_empty() || checks.is_empty() { fail Problem.Detail { msg: "Datasets require models and assertions." } }
+    let path = recording_path(doc, root, "dataset", "suite", base)?
+    let data = read(path)?
+    let rows = examples(data, path)?
+    let cases: Vec<Entry> = []
+    let ids: Map<str,bool> = Map.new()
+    for row in rows {
+        if row.expected.trim().is_empty() || ids.contains(row.id) { fail Problem.Detail { msg: "Duplicate id or empty expected value at '${row.id}'." } }
+        ids.insert(row.id.clone(), true)
+        let c = Case { min_percent:threshold(doc,root)?, id: row.id.clone(), input: row.input.clone() }
+        for check in checks {
+            let a = check.clone()
+            if a.kind != "schema" && a.kind != "regex" { a.value = a.value.replace("{{expected}}", row.expected) }
+            for i in 0..a.values.len() { a.values[i] = a.values[i].replace("{{expected}}", row.expected) }
+            c.assertions.push(a)
+        }
+        validate(c)?
+        cases.push(Entry { spec:c, title:row.id.clone(), baseline:"", candidate:"" })
+    }
+    let s = Suite { name, models, cases, dataset_hash: fingerprint(data) }
+    check_inputs(s)?
+    s
+}
+
+priv fn revision(raw: str, s: Suite) -> str {
+    if s.dataset_hash.is_empty() { return fingerprint(raw) }
+    fingerprint("${fingerprint(raw)}${s.dataset_hash}")
+}

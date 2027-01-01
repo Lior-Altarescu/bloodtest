@@ -6,17 +6,79 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   gate:
     name: AI regression gate
     runs-on: ubuntu-24.04
+    outputs:
+      code: ${{ steps.score.outputs.exit-code }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Look up the last successful check on the exact base commit
+        if: github.event_name == 'pull_request'
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          REQUIRED: ${{ vars.BLOODTEST_REQUIRE_BASELINE }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/prior"
+          run=$(gh run list --workflow bloodtest.yml --event push --commit "$BASE" --status success --json databaseId --jq '.[0].databaseId // empty')
+          if [[ -n $run ]]; then
+            name=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.expired==false and (.name|test("^bloodtest-[0-9]+$")))] | max_by(.id).name // empty')
+            if [[ -n $name ]]; then
+              gh run download "$run" --name "$name" --dir "$RUNNER_TEMP/prior"
+              if jq -e '.dataset_hash and .models' "$RUNNER_TEMP/prior/results.json" >/dev/null; then
+                echo "file=$RUNNER_TEMP/prior/results.json" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
+          fi
+          echo "::notice::No compatible base artifact. Running the within-suite gate only."
+          if [[ "$REQUIRED" == true ]]; then exit 2; fi
       - uses: ./
+        id: score
         with:
-          suite: fixtures/ci.yaml
+          suite: fixtures/prompts.yaml
+          replay: fixtures/prompts
+          baseline: ${{ steps.previous.outputs.file }}
           min-pass: '100'
           max-regressions: '0'
+
+  comment:
+    if: >-
+      always() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      vars.BLOODTEST_PR_COMMENTS == 'true' && needs.gate.result != 'cancelled'
+    needs: gate
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Update one status comment without exposing model output
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          CODE: ${{ needs.gate.outputs.code }}
+          RESULT: ${{ needs.gate.result }}
+        run: |
+          set -euo pipefail
+          case "$RESULT/$CODE" in
+            success/0) verdict=Passed ;;
+            failure/1) verdict='Policy failed' ;;
+            *) verdict='Evaluation incomplete' ;;
+          esac
+          marker='<!-- bloodtest:quality -->'
+          body=$(printf '%s\n### BloodTest · %s\n[See comparison, thresholds and artifacts](%s/%s/actions/runs/%s)' "$marker" "$verdict" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
+          api="repos/$GITHUB_REPOSITORY/issues"
+          id=$(gh api "$api/$PR/comments" --paginate --jq '.[] | select(.user.login=="github-actions[bot]" and (.body | startswith("<!-- bloodtest:quality -->"))) | .id' | tail -1)
+          if [[ -n $id ]]; then
+            gh api --silent -X PATCH "$api/comments/$id" -f body="$body"
+          else
+            gh api --silent -X POST "$api/$PR/comments" -f body="$body"
+          fi

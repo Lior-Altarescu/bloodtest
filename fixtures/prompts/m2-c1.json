@@ -1,0 +1,1 @@
+{"version":1,"case_id":"delight","input":"Return only JSON with one key sentiment (positive, neutral or negative). Consider sarcasm. Review: Light, comfortable and worth every penny.","provider":"openai","reply":{"model":"demo-model","text":"{\"sentiment\":\"positive\"}","usage":{"input_tokens":37,"output_tokens":7,"total_tokens":44}},"latency_us":300000}

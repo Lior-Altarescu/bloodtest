@@ -1,0 +1,105 @@
+namespace bloodtest
+
+/// Accept one output per case and variant. Regrade every answer locally.
+@derive(std.Json)
+priv struct AnswerRow {
+    pub id: str
+    pub input: str
+    pub output: str
+    pub variant: u64 = 1
+    pub latency_us: Option<u64> = .None
+    pub usage: Option<ai.Usage> = .None
+}
+
+priv fn promptfoo_answer(value: std.json.Value, suite: Suite) -> AnswerRow fails { Problem } {
+    if value.get_view("error") is .Some(e) {
+        if !e.is_null() { fail Problem.Detail { msg:"The exported row contains an execution error." } }
+    }
+    let .Some(index) = value.get_view("testIdx") else { fail .Format }
+    let i = index.as_u64().unwrap_or(1000)
+    if i >= suite.cases.len() { fail .Mismatch }
+    let .Some(p) = value.get_view("prompt") else { fail .Format }
+    let .Some(raw) = p.get_view("raw") else { fail .Format }
+    let .Some(input) = raw.as_str() else { fail .Format }
+    let .Some(provider) = value.get_view("provider") else { fail .Format }
+    let .Some(name) = provider.get_view("id") else { fail .Format }
+    let .Some(id) = name.as_str() else { fail .Format }
+    let .Some(response) = value.get_view("response") else { fail .Format }
+    if response.get_view("error") is .Some(e) { if !e.is_null() { fail .Format } }
+    let .Some(output) = response.get_view("output") else { fail .Format }
+    let .Some(answer) = output.as_str() else { fail .Format }
+    let variant: u64 = 0
+    for m in 0..suite.models.len() {
+        let target = suite.models[m]
+        if target.provider != .OpenAI && target.provider != .OpenRouter { continue }
+        let prefix = if target.provider == .OpenAI { "openai:responses:" } else { "openrouter:" }
+        if id == "$prefix${target.model}" && input == render_input(target,suite.cases[i])? {
+            if variant != 0 { fail .Mismatch }
+            variant = m+1
+        }
+    }
+    if variant == 0 { fail .Mismatch }
+    let latency_us: Option<u64> = .None
+    if value.get_view("latencyMs") is .Some(ms) {
+        if ms.as_u64() is .Some(n) { if n < 86400000 { latency_us = .Some(n*1000) } }
+    }
+    AnswerRow { id:suite.cases[i].spec.id.clone(), input:input.clone(), output:answer.clone(), variant, latency_us }
+}
+
+priv fn import_answers(suite: Suite, raw: str, jsonl: bool, dir: str) needs { std.sys.Fs } fails { Problem } {
+    if suite.models.is_empty() { fail .Format }
+    let rows: Vec<AnswerRow> = []
+    let n = suite.cases.len()*suite.models.len()
+    if jsonl {
+        for line in raw.split("\n") {
+            if line.trim().is_empty() { continue }
+            let row = std.json.decode<AnswerRow>(line) catch { e => fail Problem.Format }
+            rows.push(row)
+            if rows.len()>n { fail .Mismatch }
+        }
+    } else {
+        let doc = std.json.Value.parse(raw) catch { e => fail Problem.Format }
+        let .Some(summary) = doc.get_view("results") else { fail .Format }
+        let .Some(results) = summary.get_view("results") else { fail .Format }
+        if !results.is_array() || results.len()!=n { fail .Mismatch }
+        for i in 0..n {
+            let .Some(value) = results.at_view(i) else { fail .Format }
+            rows.push(promptfoo_answer(value,suite)?)
+        }
+    }
+    if rows.len()!=n { fail Problem.Detail { msg:"Expected $n answers. Received ${rows.len()}." } }
+    let seen: Map<str,bool> = Map.new()
+    let files: Vec<str> = []
+    let data: Vec<str> = []
+    for row in rows {
+        if row.variant == 0 || row.variant>suite.models.len() { fail .Mismatch }
+        let m = row.variant-1
+        let model = suite.models[m]
+        let index = for i in 0..suite.cases.len() {
+            if suite.cases[i].spec.id==row.id { break i }
+        } else { fail Problem.Mismatch }
+        let path = file_name(m,index)
+        if seen.contains(path) || render_input(model,suite.cases[index])? != row.input { fail .Mismatch }
+        seen.insert(path.clone(),true)
+        let reply = ai.Reply { model:model.model.clone(), text:row.output.clone(), usage:row.usage }
+        let r = Recording { version:1, case_id:row.id.clone(), input:row.input.clone(), provider:model.provider.name(),
+            latency_us:row.latency_us, reply }
+        let c = suite.cases[index].spec.clone()
+        c.input = row.input.clone()
+        let _ = grade(c,r)?
+        files.push(path)
+        let encoded = std.json.encode(r)
+        if encoded.len()>8_388_608 { fail .Format }
+        data.push(encoded)
+    }
+    std.sys.Fs.create_dir_mode(dir,448) catch { e => fail Problem.Detail { msg:"Choose a new recording directory." } }
+    for i in 0..n { write_data(std.path.join(dir,files[i]),data[i])? }
+}
+
+priv fn import_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Problem } {
+    if args.len()!=5 || args[3]!="--out" { fail .Arguments }
+    let s = load_suite(read(args[1])?,std.path.parent(args[1]) ?? ".")?
+    import_answers(s,read(args[2])?,args[2].ends_with(".jsonl"),args[4])?
+    emit("Imported ${s.models.len()*s.cases.len()} answers. Run ci with --replay ${args[4]} to grade them.")?
+    0
+}

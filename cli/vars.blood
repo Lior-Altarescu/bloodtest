@@ -1,0 +1,73 @@
+namespace bloodtest
+
+@derive(std.Json)
+priv struct Binding {
+    pub key: str
+    pub value: str
+}
+
+priv fn bindings(doc: yaml.Doc, node: yaml.NodeId) -> Vec<Binding> fails { Problem } {
+    let out: Vec<Binding> = []
+    let .Some(vars) = doc.get(node,"vars") else { return out }
+    if doc.kind(vars) != .Map || doc.pair_count(vars) > 128 { fail .Format }
+    let next = doc.first_child(vars)
+    for i in 0..doc.pair_count(vars) {
+        let .Some(k) = next else { fail .Format }
+        let .Some(key) = doc.as_str(k) else { fail .Format }
+        let val = required(doc,vars,key,"vars")?
+        if doc.kind(val) != .Scalar || doc.is_null(val) || key.trim().is_empty() { fail .Format }
+        let .Some(value) = doc.as_str(val) else { fail .Format }
+        out.push(Binding { key: key.clone(), value: value.clone() })
+        next = doc.next_child(vars,val)
+    }
+    out
+}
+
+/// Interpolate once, so data containing template syntax remains literal.
+priv fn substitute(pattern: str, vars: Vec<Binding>) -> str fails { Problem } {
+    let out: str = ""
+    let pos: u64 = 0
+    while (try std.text.find_from(pattern,"{{",pos)) is .Ok(start) {
+        let end = std.text.find_from(pattern,"}}",start+2) catch { e => fail Problem.Format }
+        let key = pattern[start+2..end].trim()
+        out.push(pattern[pos..start])
+        let found = for v in vars {
+            if key == v.key {
+                out.push(v.value)
+                break true
+            }
+        } else { false }
+        if !found { fail Problem.Detail { msg: "Unknown template variable '$key'." } }
+        if out.len() > 8_388_608 { fail .Format }
+        pos = end+2
+    }
+    out.push(pattern[pos..pattern.len()])
+    if out.len() > 8_388_608 { fail .Format }
+    out
+}
+
+priv fn render_input(target: Target, entry: Entry) -> str fails { Problem } {
+    let vars = entry.vars.clone()
+    vars.push(Binding { key:"input", value:entry.spec.input.clone() })
+    let text = substitute(target.prompt,vars)?
+    if text.trim().is_empty() { fail .Format }
+    text
+}
+
+priv fn check_inputs(s: Suite) fails { Problem } {
+    let size: u64 = 0
+    for t in s.models {
+        for e in s.cases {
+            let input = render_input(t,e)?
+            size += input.len()
+            if size > 67_108_864 { fail Problem.Detail { msg:"Rendered suite exceeds 64 MiB." } }
+        }
+    }
+}
+
+priv fn threshold(doc: yaml.Doc, node: yaml.NodeId) -> u64 fails { Problem } {
+    let .Some(v) = doc.get(node,"min_percent") else { return 100 }
+    let n = doc.as_u64(v).unwrap_or(101)
+    if n > 100 { fail .Format }
+    n
+}

@@ -1,0 +1,1 @@
+{"version":1,"case_id":"fact","input":"Return only JSON with one key sentiment (positive, neutral or negative). Consider sarcasm. Review: The cable is two meters long.","provider":"openai","reply":{"model":"demo-model","text":"{\"sentiment\":\"neutral\"}","usage":{"input_tokens":39,"output_tokens":7,"total_tokens":46}},"latency_us":320000}

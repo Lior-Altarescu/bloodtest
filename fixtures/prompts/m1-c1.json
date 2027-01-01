@@ -1,0 +1,1 @@
+{"version":1,"case_id":"delight","input":"Label the sentiment of this review: Light, comfortable and worth every penny.","provider":"openai","reply":{"model":"demo-model","text":"{\"sentiment\":\"positive\"}","usage":{"input_tokens":16,"output_tokens":7,"total_tokens":23}},"latency_us":250000}

@@ -14,11 +14,15 @@ priv fn ms(us: Option<u64>) -> str {
 priv fn board(b: Batch) -> str {
     let out = "BloodTest  /  ${b.name}  ·  ${b.mode}  ·  ${b.started}"
     for m in b.models {
-        out.push("\n  ${m.provider} / ${m.model}   ${m.passed}/${m.trials.len()} passed   ${m.errors} errors   ${m.regressions} regressions   p50 ${ms(m.p50_us)}   p95 ${ms(m.p95_us)}   est. ${dollars(m.cost_nanos)}")
+        out.push("\n  ${m.provider} / ${variant_name(m)}   ${m.passed}/${m.trials.len()} passed   ${m.errors} errors   ${m.regressions} regressions   p50 ${ms(m.p50_us)}   p95 ${ms(m.p95_us)}   est. ${dollars(m.cost_nanos)}")
         if m.regressed_since_previous is .Some(lost) {
             if m.fixed_since_previous is .Some(fixed) { out.push("\n    vs previous run  ·  $lost regressed  ·  $fixed fixed") }
         }
         for t in m.trials {
+            if t.unstable { out.push("\n    ${t.id}  ·  mixed pass/fail history") }
+            for f in t.findings {
+                if !f.ok { out.push("\n    ${t.id}  ·  ${f.label}  ·  ${f.detail}") }
+            }
             if t.status == "error" { out.push("\n    ${t.id}  ·  ${t.error}") }
         }
     }
@@ -52,6 +56,14 @@ priv const DASH: str = """
     td:first-child,th:first-child{position:sticky;left:0;background:white;z-index:1}
     th,th:first-child{font-size:12px;color:var(--dim);background:#eef1f6}
     td small{display:block}
+    .filter{margin:12px 4px 0 14px;accent-color:#374cce}
+    main:has(#mixed:checked) .cases tbody tr:not(.mixed),main:has(#failed:checked) .cases tbody tr:not(.issue){display:none}
+    .cases td,.cases th{white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+    .cases td:not(:first-child){min-width:210px;max-width:400px}
+    .cases td:first-child{min-width:75px;max-width:130px}
+    .cases blockquote{margin:10px 0;padding:10px;background:#f1f5fa;border-radius:6px;white-space:pre-wrap}
+    .cases small{line-height:1.5}
+    .cases .pill{margin-bottom:6px}
     tr:last-child td{border:0}
     .history td:first-child small{white-space:normal;overflow-wrap:anywhere;max-width:180px}.spark{background:#e5ebf5;height:6px;margin:7px 0;border-radius:9px;overflow:hidden;width:100%}
     .spark i{display:block;height:100%;background:#616bc9;border-radius:9px}
@@ -66,37 +78,38 @@ priv fn dashboard(runs: Vec<Batch>) -> str {
     let last = runs[runs.len()-1]
     let name = html.escape_text(last.name)
     let kind = if last.mode == "live" { "Live requests" } else { "Offline replay" }
+    let run_label = if runs.len() == 1 { "1 run" } else { "${runs.len()} runs" }
     let cases = last.models[0].trials.len()
     let out = """
         <!doctype html><html lang="en"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
         <title>$name · BloodTest</title><style>$STYLE $DASH</style></head><body>
-        <header><div><div class=brand><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#df414f"/><path d="M4 17h6l4-10 4 18 4-11 2 3h4" fill="none" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg>BloodTest</div><small>Model benchmarks &nbsp; / &nbsp; $kind</small></div></header>
-        <main><div class=heading><div><div class=overline>Model comparison</div><h1>$name</h1></div>
-        <span class="pill improved">${runs.len()} runs · ${last.models.len()} models · $cases cases</span></div>
+        <header><div><div class=brand><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#df414f"/><path d="M4 17h6l4-10 4 18 4-11 2 3h4" fill="none" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg>BloodTest</div><small>AI evaluations &nbsp; / &nbsp; $kind</small></div></header>
+        <main><div class=heading><div><div class=overline>Prompt and model comparison</div><h1>$name</h1></div>
+        <span class="pill improved">$run_label · ${last.models.len()} variants · $cases cases</span></div>
         <section class=summarybox>
         """
     let headings: str = ""
     for i in 0..last.models.len() {
         let m = last.models[i]
-        let model = html.escape_text(m.model)
+        let model = html.escape_text(variant_name(m))
         let provider = html.escape_text(m.provider)
-        let label = if i == 0 { "Baseline" } else { "Candidate $i" }
+        let label = if last.models.len() == 1 { "Candidate" } else if i == 0 { "Baseline" } else { "Candidate $i" }
         let accent = if i == 0 { "base" } else { "accent" }
         headings.push("<th scope=col>$model</th>")
         out.push("<div><div class=meta>$label · $provider</div><div class=model>$model</div><b>${rate_label(m)}</b><div class=bar><i class=$accent style='width:${rate_label(m)}'></i></div><small>${m.passed} / $cases passed · ${m.errors} errors</small></div>")
     }
     out.push("</section><h2>Latest run</h2><p class=hint>Regressions and improvements compare each candidate with the baseline on the same cases.</p>")
-    out.push("<div class=scroll><table><thead><tr><th>Model</th><th>Regressions</th><th>Improved</th><th>Median</th><th>p95</th><th>Estimated cost</th></tr></thead><tbody>")
+    out.push("<div class=scroll><table><thead><tr><th>Variant</th><th>Regressions</th><th>Improved</th><th>Median</th><th>p95</th><th>Estimated cost</th></tr></thead><tbody>")
     for i in 0..last.models.len() {
         let m = last.models[i]
-        out.push("<tr><td class=model>${html.escape_text(m.model)}</td>")
+        out.push("<tr><td class=model>${html.escape_text(variant_name(m))}</td>")
         if i == 0 { out.push("<td>—</td><td>—</td>") }
         else { out.push("<td class=miss>${m.regressions}</td><td class=check>${m.improvements}</td>") }
         out.push("<td>${ms(m.p50_us)}</td><td>${ms(m.p95_us)}</td><td>${dollars(m.cost_nanos)}</td></tr>")
     }
-    out.push("</tbody></table></div><h2>Pass rate history</h2><p class=hint>Each row compares a model with its own previous run. Errors are excluded from change counts.</p>")
+    out.push("</tbody></table></div><h2>Pass rate history</h2><p class=hint>Each row compares a variant with its own previous run. Errors are excluded from change counts.</p>")
     out.push("<div class=scroll><table class=history><thead><tr><th>Run · UTC</th>$headings</tr></thead><tbody>")
     for i in 0..runs.len() {
         let b = runs[i]
@@ -116,13 +129,22 @@ priv fn dashboard(runs: Vec<Batch>) -> str {
         }
         out.push("</tr>")
     }
-    out.push("</tbody></table></div><h2>Case breakdown</h2><div class=scroll><table><thead><tr><th>Case</th>$headings</tr></thead><tbody>")
+    out.push("</tbody></table></div><h2>Case breakdown</h2><label><input class=filter type=radio name=focus checked> All</label><label><input class=filter type=radio name=focus id=failed> Latest issues</label><label><input class=filter type=radio name=focus id=mixed> Mixed history</label><div class=scroll><table class=cases><thead><tr><th>Case</th>$headings</tr></thead><tbody>")
     for i in 0..cases {
-        out.push("<tr><td class=model>${html.escape_text(last.models[0].trials[i].id)}</td>")
+        let css: str = ""
+        for model in last.models {
+            if model.trials[i].status != "pass" { css.push(" issue") }
+            if model.trials[i].unstable { css.push(" mixed") }
+        }
+        out.push("<tr class='$css'><td class=model>${html.escape_text(last.models[0].trials[i].id)}</td>")
         for m in last.models {
             let t = m.trials[i]
             let badge = match t.status { "pass" => "passed", "fail" => "failed", _ => "error" }
             out.push("<td><span class='pill $badge'>${html.escape_text(t.status)}</span>")
+            if t.unstable { out.push("<small class=miss>Mixed pass/fail history</small>") }
+            if t.prompt is .Some(p) { out.push("<small>${html.escape_text(p)}</small>") }
+            if t.answer is .Some(a) { out.push("<blockquote>${html.escape_text(a)}</blockquote>") }
+            out.push(check_lines(t.findings))
             if !t.error.is_empty() { out.push("<small>${html.escape_text(t.error)}</small>") }
             if !t.returned_model.is_empty() && t.returned_model != m.model { out.push("<small>${html.escape_text(t.returned_model)}</small>") }
             if t.usage is .Some(u) { out.push("<small>${u.total_tokens} tokens</small>") }
@@ -130,6 +152,6 @@ priv fn dashboard(runs: Vec<Batch>) -> str {
         }
         out.push("</tr>")
     }
-    out.push("</tbody></table></div><footer>Rates are supplied by the suite. Unknown costs mean pricing or usage is missing. Replay timings come from saved recordings.</footer></main></body></html>")
+    out.push("</tbody></table></div><footer>Metrics exclude judge and embedding calls. Rates are supplied by the suite. Unknown costs mean pricing or usage is missing. Replay timings come from saved recordings.</footer></main></body></html>")
     out
 }

@@ -153,7 +153,7 @@ priv fn run(args: Vec<str>, privacy: Privacy) -> u8 needs { std.sys.Host, http.C
     if command == "ci" { return ci_command(args,privacy)? }
     if command == "bench" || command == "eval" || command == "history" { return benchmark(args,privacy)? }
     if command == "run" || command == "list" || command == "validate" { return suite_command(args,privacy)? }
-    if command == "--version" { emit("BloodTest 0.5.0")?; return 0 }
+    if command == "--version" { emit("BloodTest 0.6.0")?; return 0 }
     let n: u64 = match command {
         "replay" => 3
         "compare" => 4

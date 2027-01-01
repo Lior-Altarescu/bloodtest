@@ -248,7 +248,12 @@ jobs:
           tar -xzf bloodtest-linux-x86_64.tar.gz
           test -s LICENSE
           test -s notices/blood/LICENSE
-          test "$(./bloodtest --version)" = 'BloodTest 0.5.0'
+          test "$(./bloodtest --version)" = 'BloodTest 0.6.0'
+          for template in privacy json; do
+            ./bloodtest init "$template" --template "$template"
+            ./bloodtest ci "$template/suite.yaml" --replay "$template/answers" --privacy strict --out "$template-report"
+            jq -e '[.models[].passed] == [0,1]' "$template-report/results.json"
+          done
           ./bloodtest init returns
           ./bloodtest ci returns/suite.yaml --replay returns/answers --out pass
           for f in gate.json results.json report.html summary.md junit.xml; do test -s "pass/$f"; done

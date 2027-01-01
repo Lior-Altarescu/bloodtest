@@ -8,6 +8,8 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/marketplace/actions/bloodtest-ai-eval-gate"><img alt="GitHub Marketplace" src="https://img.shields.io/badge/GitHub_Marketplace-BloodTest-f13638?style=flat-square&amp;labelColor=171717"></a>
+  <a href="https://github.com/Lior-Altarescu/bloodtest/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Lior-Altarescu/bloodtest?style=flat-square&amp;labelColor=171717&amp;color=61efb2"></a>
   <a href="https://github.com/anomalyco/blood"><img alt="Written in Blood" src="https://img.shields.io/badge/written_in-Blood-f13638?style=flat-square&amp;labelColor=171717"></a>
   <a href="#quick-start"><img alt="Offline replay needs no API key" src="https://img.shields.io/badge/offline_replay-no_API_key-61efb2?style=flat-square&amp;labelColor=171717"></a>
   <a href="https://github.com/Lior-Altarescu/bloodtest/actions/workflows/check.yml"><img alt="Offline checks" src="https://github.com/Lior-Altarescu/bloodtest/actions/workflows/check.yml/badge.svg"></a>
@@ -23,6 +25,10 @@
   <a href="docs/migration.md">Promptfoo migration</a> &nbsp;·&nbsp;
   <a href="#gate-a-pull-request">CI</a>
 </p>
+
+[![Replay of a sarcastic review. The first prompt fails and the revised prompt passes all four cases.](docs/replay.svg)](https://lior-altarescu.github.io/bloodtest/report.html)
+
+[Inspect the report](https://lior-altarescu.github.io/bloodtest/report.html) · [Install the GitHub Action](https://github.com/marketplace/actions/bloodtest-ai-eval-gate) · [Compare five Promptfoo checks](docs/five-checks.md)
 
 ## Would you ship this?
 
@@ -51,15 +57,33 @@ Strict mode replaces labels and IDs with stable pseudonyms and refuses text expo
 
 ## Quick start
 
-With the native CLI on your PATH, try a one-case demo from an empty directory.
+Install **v0.5.0** on Linux x86-64. This command runs the [pinned installer](https://github.com/Lior-Altarescu/bloodtest/blob/65ebd9119fd0c90efc8adf10b5b0a943e337fc5b/install.sh). It needs Bash, curl, tar, sha256sum and a current authenticated GitHub CLI. It checks the archive digest and GitHub build attestation before installing to `~/.local/bin`.
 
 ```sh
+installer=$(curl -fsSL https://raw.githubusercontent.com/Lior-Altarescu/bloodtest/65ebd9119fd0c90efc8adf10b5b0a943e337fc5b/install.sh) && bash -c "$installer"
+```
+
+From an empty directory, try one synthetic case.
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
 bloodtest init returns-demo
 cd returns-demo
 bloodtest eval suite.yaml --replay answers --html report.html --include-text
 ```
 
 Open **report.html** to see why a guaranteed refund fails and an answer citing the 30-day policy passes. Replay runs locally without Node.js, Python or model credentials. Only use `--include-text` with answers you can share.
+
+**Source build preview.** The two new templates and per-candidate troubleshooting tips are available when building this branch. The published v0.5.0 CLI supports the returns demo above.
+
+```sh
+./bloodtest init tickets --template json
+./bloodtest ci tickets/suite.yaml --replay tickets/answers --out tickets-report
+./bloodtest init orders --template privacy
+./bloodtest ci orders/suite.yaml --replay orders/answers --out orders-report
+```
+
+The first template checks a JSON routing decision. The second catches an internal order reference in an otherwise plausible reply. Each baseline fails, and the revised reply passes. For a deliberate regression, replace the revised answer in `orders/answers/m2-c1.json` with `Please verify order REF-DEMO.` and rerun with a fresh output directory. Expect exit 1. A missing recording gives exit 2.
 
 Already using Promptfoo? Run `bloodtest migrate promptfooconfig.yaml --html coverage.html` to inspect supported checks and manual work. [Read the compatibility matrix](docs/migration.md).
 
@@ -69,11 +93,12 @@ Already using Promptfoo? Run `bloodtest migrate promptfooconfig.yaml --html cove
 
 ## Featured in
 
-[Awesome Blood](https://github.com/hashgraph-online/awesome-blood#command-line-tools) lists BloodTest under **Command-Line Tools** for replaying AI responses, comparing prompts, and checking for regressions in CI.
+- [Awesome Blood · Command-Line Tools](https://github.com/hashgraph-online/awesome-blood#command-line-tools)
+- [Build on Blood · Tooling](https://github.com/build-on-blood/awesome-blood#tooling)
 
 ## Install or build
 
-The [installer](install.sh) downloads a verified Linux binary from a successful main-branch build when available. It requires a current authenticated GitHub CLI and a successful attested build. Until the first attested main build, use the source instructions below. To build from source, use Blood 0.0.30 on Linux x86-64 with Clang 18. The [workflow](.github/workflows/check.yml) pins the compiler archive checksum. From this directory run
+From a checkout, run `bash install.sh` to install [the verified release](https://github.com/Lior-Altarescu/bloodtest/releases/tag/v0.5.0). To build from source, use Blood 0.0.30 on Linux x86-64 with Clang 18. The [workflow](.github/workflows/check.yml) pins the compiler archive checksum. From this directory run
 
 ```sh
 blood pkg fetch
@@ -168,7 +193,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: ./
+      - uses: Lior-Altarescu/bloodtest@e4b5685c8d5161b60ec26d4cb4ee3c91dd9e5dcc # v0.5.0
         with:
           suite: fixtures/prompts.yaml
           replay: fixtures/prompts
@@ -176,7 +201,7 @@ jobs:
           max-regressions: '0'
 ```
 
-In another repository replace `./` with `Lior-Altarescu/bloodtest@<full-commit-sha>` and set the suite path relative to that repository. For private installations, grant the consuming repository Actions access. Set a distinct `artifact-name` for each action invocation. The check reports status. Making it mandatory for merging requires a separate branch rule.
+The example pins v0.5.0. Copy the [example suite](fixtures/prompts.yaml), [CSV](fixtures/reviews.csv) and [recordings](fixtures/prompts) into the same paths in your repository or supply your own. For private installations, grant the consuming repository Actions access. Set a distinct `artifact-name` for each action invocation. The check reports status. Making it mandatory for merging requires a separate branch rule.
 
 ### Policies and results
 

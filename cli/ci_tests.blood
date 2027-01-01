@@ -47,3 +47,15 @@ test "summary and JUnit contain safe text and case names" {
     assert !gate_summary(g).contains("::error::")
     assert gate_summary(g).contains("FAIL")
 }
+
+test "next steps distinguish evidence errors, thresholds and historical losses" {
+    let p = Policy { min_pass:67, max_p95_ms:.Some(90), max_cost_microusd:.Some(30) }
+    let c = Candidate { name:"private", passed:2, total:3, regressions:0, errors:0, baseline_losses:.Some(1) }
+    let advice = next_steps(c,p)
+    assert advice.contains("3 of 3") && advice.contains("lost since baseline")
+    assert advice.contains("serial recordings") && advice.contains("token usage")
+    assert !advice.contains("private")
+    let missing = Candidate { name:"x", passed:0, total:1, regressions:0, errors:1 }
+    assert next_steps(missing,p).contains("readable recording")
+    assert !next_steps(missing,p).contains("pass threshold")
+}

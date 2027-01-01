@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="336" viewBox="0 0 1040 336" role="img" aria-labelledby="t d">
+<title id="t">One review, two prompt variants</title>
+<desc id="d">A sarcastic review was labeled positive by the direct prompt and negative by the structured prompt. The revised prompt passed all four cases.</desc>
+<style>
+text{font-family:system-ui,sans-serif;fill:#f6f7fc}
+.mono{font-family:ui-monospace,Consolas,monospace;font-size:19px}
+.k{font-size:16px;letter-spacing:2px;font-weight:700;fill:#b4bdd2}
+.red{fill:#ff838c}.green{fill:#68e6bc}
+@media(prefers-reduced-motion:no-preference){
+.a{animation:first 8s infinite}.b{animation:next 8s infinite}.c{animation:end 8s infinite}
+@keyframes first{0%,8%{opacity:.22}18%,94%{opacity:1}}
+@keyframes next{0%,30%{opacity:.22}40%,94%{opacity:1}}
+@keyframes end{0%,53%{opacity:.22}63%,94%{opacity:1}}
+}
+</style>
+<rect width="1040" height="336" rx="20" fill="#121725"/>
+<path d="M33 38h12l6-12 8 24 7-12h12" stroke="#ff555f" stroke-width="4" stroke-linejoin="round" fill="none"/>
+<text class="k" x="94" y="44">BLOODTEST / OFFLINE REPLAY</text><text class="k" x="1003" y="44" text-anchor="end">04 CASES · 02 PROMPTS</text>
+<text x="34" y="94" font-size="28" font-weight="600">“Great, another charger that stopped working.”</text>
+<g class="a"><rect x="34" y="122" width="474" height="132" rx="12" fill="#30202e"/>
+<text class="k red" x="56" y="154">01 / DIRECT</text><text x="484" y="154" class="k red" text-anchor="end">FAIL</text>
+<text class="mono" x="56" y="194">{"sentiment":"positive"}</text>
+<text x="56" y="231" font-size="18">Missed the sarcasm.</text></g>
+<g class="b"><rect x="532" y="122" width="474" height="132" rx="12" fill="#14322f"/>
+<text class="k green" x="554" y="154">02 / STRUCTURED</text><text x="982" y="154" class="k green" text-anchor="end">PASS</text>
+<text x="554" y="194" class="mono">{"sentiment":"negative"}</text>
+<text x="554" y="231" font-size="18">Matched the label and JSON schema.</text></g>
+<g class="c"><text x="34" y="302" font-size="21" font-weight="650">Suite result<tspan class="red" dx="24">2/4</tspan><tspan dx="12">→</tspan><tspan dx="12" class="green">4/4 passed</tspan></text>
+<text class="mono green" x="1005" y="302" text-anchor="end">0 regressions · exit 0</text></g></svg>

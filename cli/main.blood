@@ -4,7 +4,7 @@ priv const HELP: str = """
     BloodTest   /   Compare prompts and models against the same test cases
 
     Quick start
-      init NEW_DIR                Create a synthetic offline suite and sample answers
+      init NEW_DIR [--template returns|privacy|json]    Create an offline demo
       eval                        Alias for bench
 
       capture RECORDING --input SAFE_TEXT --expect LITERAL --out NEW_DIR
@@ -137,8 +137,9 @@ priv fn run(args: Vec<str>, privacy: Privacy) -> u8 needs { std.sys.Host, http.C
     }
     let command = args[0]
     if command=="init" {
-        if args.len()!=2 { fail .Arguments }
-        return starter(args[1])?
+        if args.len()==2 { return starter(args[1],"returns")? }
+        if args.len()==4 && args[2]=="--template" { return starter(args[1],args[3])? }
+        fail .Arguments
     }
     if command=="capture" {
         if args.len()!=8 || args[2]!="--input" || args[4]!="--expect" || args[6]!="--out" { fail .Arguments }
@@ -228,6 +229,9 @@ pub fn main() -> u8 {
                 .Arguments => HELP
                 .Format => "Invalid case or recording."
                 .File => "Cannot read or write file (8 MiB read limit)."
+                .BaselineFile => "Cannot read the baseline. Check --baseline points to a readable results.json up to 8 MiB."
+                .BaselineFormat => "Invalid baseline. Use results.json from a previous model evaluation."
+                .BaselineMismatch => "Baseline differs. Check the dataset, grading policy, variant order and case IDs before comparing."
                 .Mismatch => "Recording version, case ID or input mismatch."
                 .Evidence => "Missing or ambiguous evidence. Check the source and event IDs."
                 .Model { error } => public_text("Provider error: ${std.text.show(error)}",privacy)

@@ -1,0 +1,10 @@
+{"id":"case-1","input":"claims assistance","output":"claims assistance"}
+{"id":"case-2","input":"Insurance","output":"Insurance"}
+{"id":"case-3","input":"Call GETIDENTITIES first","output":"Call GETIDENTITIES first"}
+{"id":"case-4","input":"Call createUser first","output":"Call createUser first"}
+{"id":"case-5","input":"Avocado on toast","output":"Avocado on toast"}
+{"id":"case-6","input":"Tomato on toast","output":"Tomato on toast"}
+{"id":"case-7","input":"Apply at Meridian Technologies","output":"Apply at Meridian Technologies"}
+{"id":"case-8","input":"Apply at Meridian Labs","output":"Apply at Meridian Labs"}
+{"id":"case-9","input":"Escalate to Billing","output":"Escalate to Billing"}
+{"id":"case-10","input":"Escalate to Support","output":"Escalate to Support"}

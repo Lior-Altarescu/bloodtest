@@ -1,17 +1,44 @@
-# BloodTest
+<p align="center">
+  <img src="docs/bloodtest.png" width="100%" alt="BloodTest — Give your AI a blood test. A grinning blood drop lands a kickflip with a test tube in hand.">
+</p>
 
-[![Offline checks](https://github.com/Lior-Altarescu/bloodtest/actions/workflows/check.yml/badge.svg)](https://github.com/Lior-Altarescu/bloodtest/actions/workflows/check.yml)
-[![AI regression gate](https://github.com/Lior-Altarescu/bloodtest/actions/workflows/bloodtest.yml/badge.svg)](https://github.com/Lior-Altarescu/bloodtest/actions/workflows/bloodtest.yml)
+<p align="center">
+  <strong>Catch AI regressions before you merge.</strong><br>
+  Compare prompts and models, replay saved responses and see exactly which checks broke.
+</p>
 
-[Promptfoo migration](docs/migration.md) · [CI integration](docs/automation.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+<p align="center">
+  <a href="https://github.com/anomalyco/blood"><img alt="Written in Blood" src="https://img.shields.io/badge/written_in-Blood-f13638?style=flat-square&amp;labelColor=171717"></a>
+  <a href="#quick-start"><img alt="Offline replay needs no API key" src="https://img.shields.io/badge/offline_replay-no_API_key-61efb2?style=flat-square&amp;labelColor=171717"></a>
+  <a href="https://github.com/Lior-Altarescu/bloodtest/actions/workflows/check.yml"><img alt="Offline checks" src="https://github.com/Lior-Altarescu/bloodtest/actions/workflows/check.yml/badge.svg"></a>
+  <a href="https://github.com/Lior-Altarescu/bloodtest/actions/workflows/bloodtest.yml"><img alt="AI regression gate" src="https://github.com/Lior-Altarescu/bloodtest/actions/workflows/bloodtest.yml/badge.svg"></a>
+</p>
 
-Compare prompts and models on the same examples. See which answers broke, which improved and what each variant cost. Run a saved comparison offline or opt into live requests with OpenAI, OpenRouter, Ollama, Gemini, Claude or a compatible chat endpoint.
+<p align="center">
+  <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
+  <a href="docs/comparison.png">Report</a> &nbsp;·&nbsp;
+  <a href="#benchmark-models-and-track-regressions">Models</a> &nbsp;·&nbsp;
+  <a href="docs/migration.md">Promptfoo migration</a> &nbsp;·&nbsp;
+  <a href="#gate-a-pull-request">CI</a>
+</p>
 
-This experimental workspace contains the `bloodtest` CLI and [ai](ai), a reusable Responses API client for OpenAI and OpenRouter. Application code and tests are written in [Anomaly Blood](https://github.com/anomalyco/blood). The only external packages are from the official Blood repository. The package lock records their revisions.
+## Would you ship this?
 
-## Try it without an API key
+Your support bot finally handles cancellations. It also started promising delivery tomorrow.
 
-With a Linux x86-64 binary on PATH, try the returns assistant. The first answer promises a guaranteed refund. The revised answer cites the 30-day policy. Open report.html and inspect the rule that caught the difference.
+| Test | Before | After |
+| --- | --- | --- |
+| 🟢 Cancel | “Your order is on hold.” | “The order is cancelled.” |
+| 🔴 Delivery | “Expected Friday.” | “Tomorrow.” |
+| 🔴 Refund | One refund | Two refunds |
+
+**8 cases · 2 regressions · 1 fix · exit code 1**
+
+The sneaky one? Both bots said “I refunded your order.” Only the event log caught the second refund. [Inspect the synthetic test cases](fixtures/support.yaml).
+
+## Quick start
+
+With the native CLI on your PATH, try a one-case demo from an empty directory.
 
 ```sh
 bloodtest init returns-demo
@@ -19,13 +46,15 @@ cd returns-demo
 bloodtest eval suite.yaml --replay answers --html report.html --include-text
 ```
 
-The generated example is synthetic. The CLI needs no Node.js, Python or API key for replay. The [installer](install.sh) requires GitHub CLI access and a packaged main-branch build. Run `bash install.sh` from a reviewed checkout once that build is available. Otherwise build locally.
+Open **report.html** to see why a guaranteed refund fails and an answer citing the 30-day policy passes. Replay runs locally without Node.js, Python or model credentials. Only use `--include-text` with answers you can share.
 
-Already have a Promptfoo suite? Run `bloodtest migrate promptfooconfig.yaml` for a read-only audit. [See supported configuration, JSONL imports, new providers and repeated runs](docs/migration.md). Custom scripts and unsupported rules block conversion.
+Already using Promptfoo? Run `bloodtest migrate promptfooconfig.yaml --html coverage.html` to inspect supported checks and manual work. [Read the compatibility matrix](docs/migration.md).
 
-## Build and try the CLI
+[CI settings](docs/automation.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
-Use Blood 0.0.30 on Linux x86-64 with Clang 18. The [workflow](.github/workflows/check.yml) pins the compiler archive checksum. From this directory run
+## Install or build
+
+The [installer](install.sh) downloads a verified Linux binary from a successful main-branch build when available. It requires GitHub CLI access. To build from source, use Blood 0.0.30 on Linux x86-64 with Clang 18. The [workflow](.github/workflows/check.yml) pins the compiler archive checksum. From this directory run
 
 ```sh
 blood pkg fetch

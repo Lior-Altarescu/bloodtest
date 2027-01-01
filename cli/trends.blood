@@ -1,4 +1,4 @@
-namespace bloodeval
+namespace bloodtest
 
 priv fn dollars(cost: Option<u64>) -> str {
     let .Some(n) = cost else { return "unknown" }
@@ -12,7 +12,7 @@ priv fn ms(us: Option<u64>) -> str {
 }
 
 priv fn board(b: Batch) -> str {
-    let out = "BloodEval  /  ${b.name}  ·  ${b.mode}  ·  ${b.started}"
+    let out = "BloodTest  /  ${b.name}  ·  ${b.mode}  ·  ${b.started}"
     for m in b.models {
         out.push("\n  ${m.provider} / ${m.model}   ${m.passed}/${m.trials.len()} passed   ${m.errors} errors   ${m.regressions} regressions   p50 ${ms(m.p50_us)}   p95 ${ms(m.p95_us)}   est. ${dollars(m.cost_nanos)}")
         if m.regressed_since_previous is .Some(lost) {
@@ -71,8 +71,8 @@ priv fn dashboard(runs: Vec<Batch>) -> str {
         <!doctype html><html lang="en"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-        <title>$name · BloodEval</title><style>$STYLE $DASH</style></head><body>
-        <header><div><div class=brand><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#df414f"/><path d="M4 17h6l4-10 4 18 4-11 2 3h4" fill="none" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg>BloodEval</div><small>Model benchmarks &nbsp; / &nbsp; $kind</small></div></header>
+        <title>$name · BloodTest</title><style>$STYLE $DASH</style></head><body>
+        <header><div><div class=brand><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#df414f"/><path d="M4 17h6l4-10 4 18 4-11 2 3h4" fill="none" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg>BloodTest</div><small>Model benchmarks &nbsp; / &nbsp; $kind</small></div></header>
         <main><div class=heading><div><div class=overline>Model comparison</div><h1>$name</h1></div>
         <span class="pill improved">${runs.len()} runs · ${last.models.len()} models · $cases cases</span></div>
         <section class=summarybox>

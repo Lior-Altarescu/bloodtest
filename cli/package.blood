@@ -1,6 +1,6 @@
 Package {
-    name: "bloodeval"
-    entry: "bloodeval.main"
+    name: "bloodtest"
+    entry: "bloodtest.main"
     deps: [
         Dep { name: "yaml", source: .Blood }
         Dep { name: "html", source: .Blood }

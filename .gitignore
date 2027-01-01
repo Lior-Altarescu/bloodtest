@@ -4,9 +4,9 @@
 .blood/
 recordings/
 *.local.json
-/bloodeval
+/bloodtest
 *.o
 *.exe
 *.log
 /report.html
-/bloodeval-ci/
+/bloodtest-ci/

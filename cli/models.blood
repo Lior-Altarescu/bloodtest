@@ -1,4 +1,4 @@
-namespace bloodeval
+namespace bloodtest
 
 priv struct Target {
     pub provider: ai.Provider

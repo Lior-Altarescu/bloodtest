@@ -1,8 +1,8 @@
-# BloodEval
+# BloodTest
 
-Catch an agent that says “I refunded your order” after issuing **two refunds**. BloodEval checks a saved response against both text and independently supplied event evidence. Replays run locally without API keys or billable requests.
+Catch an agent that says “I refunded your order” after issuing **two refunds**. BloodTest checks a saved response against both text and independently supplied event evidence. Replays run locally without API keys or billable requests.
 
-This experimental workspace contains the `bloodeval` CLI and [ai](ai), a reusable Responses API client for OpenAI and OpenRouter. Application code and tests are written in [Anomaly Blood](https://github.com/anomalyco/blood). The only external packages are from the official Blood repository. The package lock records their revisions.
+This experimental workspace contains the `bloodtest` CLI and [ai](ai), a reusable Responses API client for OpenAI and OpenRouter. Application code and tests are written in [Anomaly Blood](https://github.com/anomalyco/blood). The only external packages are from the official Blood repository. The package lock records their revisions.
 
 ## Build and try the CLI
 
@@ -13,9 +13,9 @@ blood pkg fetch
 blood check
 blood lint
 blood test
-blood build bloodeval.main -o ./bloodeval
-./bloodeval replay fixtures/refund.json fixtures/good.json
-./bloodeval compare fixtures/refund.json fixtures/good.json fixtures/duplicate.json
+blood build bloodtest.main -o ./bloodtest
+./bloodtest replay fixtures/refund.json fixtures/good.json
+./bloodtest compare fixtures/refund.json fixtures/good.json fixtures/duplicate.json
 ```
 
 The comparison intentionally exits **1**. All examples use synthetic fixtures. Provider names in the fixtures are labels, not live model results.
@@ -30,7 +30,7 @@ The single-case CLI writes JSON scores to stdout and errors to stderr. Exit **0*
 
 ## Gate a pull request
 
-The [BloodEval workflow](.github/workflows/bloodeval.yml) runs **AI regression gate** on every pull request and push to main. It evaluates [seven offline contracts](fixtures/ci.yaml), including a refund backed by one ledger event. This checks committed fixtures. To catch changes to your own agent, generate fresh candidate recordings in an earlier CI step or commit updated snapshots with the change. Review baseline changes separately.
+The [BloodTest workflow](.github/workflows/bloodtest.yml) runs **AI regression gate** on every pull request and push to main. It evaluates [seven offline contracts](fixtures/ci.yaml), including a refund backed by one ledger event. This checks committed fixtures. To catch changes to your own agent, generate fresh candidate recordings in an earlier CI step or commit updated snapshots with the change. Review baseline changes separately.
 
 The [reusable GitHub Action](action.yml) builds the CLI on Ubuntu x86-64. It uses no provider credentials. The first build downloads the checksum-pinned Blood toolchain and fetches locked packages. Scoring, policies and report generation are implemented in Blood.
 
@@ -53,7 +53,7 @@ jobs:
           max-regressions: '0'
 ```
 
-In another repository replace `./` with `Lior-Altarescu/bloodeval@<full-commit-sha>` and set the suite path relative to that repository. The repository hosting this action is private. Cross-repository use requires Actions access for the consuming repository. Set a distinct `artifact-name` for each action invocation. The check reports status. Making it mandatory for merging requires a separate branch rule.
+In another repository replace `./` with `Lior-Altarescu/bloodtest@<full-commit-sha>` and set the suite path relative to that repository. The repository hosting this action is private. Cross-repository use requires Actions access for the consuming repository. Set a distinct `artifact-name` for each action invocation. The check reports status. Making it mandatory for merging requires a separate branch rule.
 
 ### Policies and results
 
@@ -67,28 +67,28 @@ The job summary shows totals, violations and affected case IDs. The action uploa
 
 ```sh
 # Passing contracts
-./bloodeval ci fixtures/ci.yaml --out results
+./bloodtest ci fixtures/ci.yaml --out results
 
 # Two intentional regressions, exits 1
-./bloodeval ci fixtures/support.yaml --out failing-results
+./bloodtest ci fixtures/support.yaml --out failing-results
 
 # Synthetic model replay with latency and cost checks
-./bloodeval ci fixtures/models.yaml --replay fixtures/round3 \
+./bloodtest ci fixtures/models.yaml --replay fixtures/round3 \
   --min-pass 50 --max-regressions 2 --max-p95-ms 1000 \
   --max-cost-microusd 300 --out model-results
 ```
 
-The CLI uses a fresh output directory, defaulting to `bloodeval-ci`. Exit 0 passes, 1 violates policy, and 2 means the evaluation was incomplete or invalid. Live CLI execution with `ci SUITE --live` is for trusted environments only. It can incur charges and uses experimental TLS. It writes private captures beneath `recordings/`. The GitHub Action deliberately supports offline input only. Do not give untrusted pull requests provider keys.
+The CLI uses a fresh output directory, defaulting to `bloodtest-ci`. Exit 0 passes, 1 violates policy, and 2 means the evaluation was incomplete or invalid. Live CLI execution with `ci SUITE --live` is for trusted environments only. It can incur charges and uses experimental TLS. It writes private captures beneath `recordings/`. The GitHub Action deliberately supports offline input only. Do not give untrusted pull requests provider keys.
 
 ## Benchmark models and track regressions
 
 Try the [demo](fixtures/models.yaml) first. It uses three fictional models, synthetic timings and illustrative rates. No credentials are needed. Each benchmark below exits 1 because at least one candidate fails a check. The history command succeeds after reading those results.
 
 ```sh
-./bloodeval bench fixtures/models.yaml --replay fixtures/round1
-./bloodeval bench fixtures/models.yaml --replay fixtures/round2
-./bloodeval bench fixtures/models.yaml --replay fixtures/round3
-./bloodeval history fixtures/models.yaml --offline --html trends.html
+./bloodtest bench fixtures/models.yaml --replay fixtures/round1
+./bloodtest bench fixtures/models.yaml --replay fixtures/round2
+./bloodtest bench fixtures/models.yaml --replay fixtures/round3
+./bloodtest history fixtures/models.yaml --offline --html trends.html
 ```
 
 ![Three offline model comparisons and their history](docs/models.png)
@@ -98,9 +98,9 @@ Try the [demo](fixtures/models.yaml) first. It uses three fictional models, synt
 **Experimental, with billable requests.** The native TLS layer is unaudited. Use synthetic prompts and test credentials. Check your model IDs and provider rates before running. The [live template](fixtures/live.yaml) has two models and two text cases, so one invocation sends four requests. Set OPENAI_API_KEY and OPENROUTER_API_KEY in the process environment for this template. A suite using only one provider only needs that provider's key.
 
 ```sh
-./bloodeval validate fixtures/live.yaml
-./bloodeval bench fixtures/live.yaml --live --html live.html
-./bloodeval history fixtures/live.yaml --json
+./bloodtest validate fixtures/live.yaml
+./bloodtest bench fixtures/live.yaml --live --html live.html
+./bloodtest history fixtures/live.yaml --json
 ```
 
 The first model is the baseline. The other one to seven models are candidates. Each distinct provider/model pair receives each input once in sequence, with a 512-token output limit and no SDK retries. Plain model suites omit the baseline and candidate file paths used by the two-recording workflow. Live text generation rejects ledger checks before sending requests. Supply independent evidence via replay for those checks.
@@ -121,10 +121,10 @@ The first model is the baseline. The other one to seven models are candidates. E
 After building, try the [eight-case support suite](fixtures/support.yaml). The responses, provider labels and ledger events in the demo are synthetic. No keys or network calls are needed.
 
 ```sh
-./bloodeval validate fixtures/support.yaml
-./bloodeval list fixtures/support.yaml
-./bloodeval run fixtures/support.yaml --case cancel
-./bloodeval run fixtures/support.yaml --html report.html --include-text
+./bloodtest validate fixtures/support.yaml
+./bloodtest list fixtures/support.yaml
+./bloodtest run fixtures/support.yaml --case cancel
+./bloodtest run fixtures/support.yaml --html report.html --include-text
 ```
 
 The full suite deliberately returns **1** after writing the report. Passes fall from 7/8 to 6/8. A duplicate refund and a missed delivery date are regressions, while the cancellation response improves. Open the HTML locally. Select **Needs attention** to isolate failures, then expand a case to compare the evidence. The report is a single file with no JavaScript, remote fonts, scripts or other network dependencies.
@@ -162,12 +162,12 @@ cases:
 
 ```sh
 mkdir -p recordings
-./bloodeval import fixtures/text.json openrouter fixtures/response.json recordings/demo.json
-./bloodeval replay fixtures/text.json recordings/demo.json
-./bloodeval replay fixtures/refund.json recordings/demo.json
+./bloodtest import fixtures/text.json openrouter fixtures/response.json recordings/demo.json
+./bloodtest replay fixtures/text.json recordings/demo.json
+./bloodtest replay fixtures/refund.json recordings/demo.json
 ```
 
-The last command intentionally exits 2. A response contains no proof that an external action occurred. To evaluate an action, attach a ledger from a trusted source matching the recording's run. See [good.json](fixtures/good.json) for the format. BloodEval does not connect to your database or verify evidence provenance.
+The last command intentionally exits 2. A response contains no proof that an external action occurred. To evaluate an action, attach a ledger from a trusted source matching the recording's run. See [good.json](fixtures/good.json) for the format. BloodTest does not connect to your database or verify evidence provenance.
 
 Each [case](fixtures/refund.json) has an ID, exact input, case-sensitive substring and optional evidence rule. The version 1 recording must match the ID and input. A ledger has a source and an array of events with unique nonempty IDs. The evaluator counts events matching both action and order. Empty arrays mean zero matches. Missing ledgers, mismatched sources and repeated event IDs produce an error. Keep inputs and recordings below 8 MiB. Use a fresh output path, since saves atomically replace files.
 
@@ -181,9 +181,9 @@ Alongside `bench --live` and `ci --live`, `record` uses a live HTTP client. It s
 | openrouter | OPENROUTER_API_KEY | [OpenRouter Responses](https://openrouter.ai/docs/api/reference/responses/overview) |
 
 ```sh
-./bloodeval record fixtures/text.json openai "$OPENAI_MODEL" recordings/a.json
-./bloodeval record fixtures/text.json openrouter "$OPENROUTER_MODEL" recordings/b.json
-./bloodeval compare fixtures/text.json recordings/a.json recordings/b.json
+./bloodtest record fixtures/text.json openai "$OPENAI_MODEL" recordings/a.json
+./bloodtest record fixtures/text.json openrouter "$OPENROUTER_MODEL" recordings/b.json
+./bloodtest compare fixtures/text.json recordings/a.json recordings/b.json
 ```
 
 **Experimental only.** This CLI uses Blood's unaudited native TLS layer. Use synthetic data and test credentials only. The SDK takes an injected HTTP client. Never commit real recordings. They include prompts and model text, which may themselves contain secrets. Request headers and raw HTTP error bodies are excluded. Neither live provider has been tested with real credentials.

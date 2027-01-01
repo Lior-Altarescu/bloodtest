@@ -25,7 +25,7 @@ jobs:
           blood check
           blood lint
           blood test
-          blood build bloodeval.main -o /tmp/be
+          blood build bloodtest.main -o /tmp/be
       - name: Confirm pass, regression and missing evidence
         run: |
           set -eu

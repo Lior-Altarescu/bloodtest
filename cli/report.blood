@@ -1,4 +1,4 @@
-namespace bloodeval
+namespace bloodtest
 
 priv const STYLE: str = """
     *{box-sizing:border-box}
@@ -139,8 +139,8 @@ priv fn render(r: Report) -> str {
         <!doctype html><html lang="en"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-        <title>$name · BloodEval</title><style>$STYLE</style></head><body>
-        <header><div><div class=brand><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#df414f"/><path d="M4 17h6l4-10 4 18 4-11 2 3h4" fill="none" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg>BloodEval</div><small>Evaluation report &nbsp; / &nbsp; Offline replay</small></div></header>
+        <title>$name · BloodTest</title><style>$STYLE</style></head><body>
+        <header><div><div class=brand><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#df414f"/><path d="M4 17h6l4-10 4 18 4-11 2 3h4" fill="none" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg>BloodTest</div><small>Evaluation report &nbsp; / &nbsp; Offline replay</small></div></header>
         <main><div class=heading><div><div class=overline>Suite comparison</div><h1>$name</h1></div><span class="pill $state">$verdict_label</span></div>
         <section class=hero><div><div class=meta>Candidate pass rate</div>
         """
